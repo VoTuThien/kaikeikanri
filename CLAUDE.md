@@ -299,6 +299,11 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
   **chung 1 biểu đồ, vạch 0 của 2 trục thẳng hàng** để nhìn ra tháng lớn nhanh / chững lại; điểm viền vàng = **chững lại** (`STALL`: tăng ≤ 0,2 cm hoặc ≤ 0,05 kg / tháng); chạm / kéo để dò số liệu;
   bảng từng tháng (mới nhất trước: số đo + mức tăng, nhãn "Chững lại"). Cách tính ở `data/growthReport.ts` (`growthMonths`): mỗi tháng lấy lần đo cuối cùng (cao / nặng riêng),
   tốc độ = chênh lệch với lần đo trước / số tháng cách nhau (bỏ đo tháng nào thì chia đều, tooltip ghi "TB n tháng"); chỉ tháng có đo mới thành điểm.
+  **Chọn biểu đồ bằng `Segmented` [Tốc độ] [Chiều cao] [Cân nặng]**: Chiều cao / Cân nặng = **số đo của con SO VỚI CHUẨN WHO 2006** theo **tháng tuổi** (`StandardChart`, cần ngày sinh; 0–60 tháng):
+  **giống mẫu người dùng gửi**: VÙNG XANH = đạt chuẩn, giữa giới hạn dưới (−2SD) và giới hạn trên (+2SD) của trẻ cùng tuổi cùng giới (KHÔNG vẽ đường trung bình), đường trắng = con,
+  điểm tô màu theo mức (`STATUS_COLOR`: xanh lá đạt chuẩn, cam nhẹ cân / thấp còi, đỏ thừa cân / cao vượt chuẩn), lần đo mới nhất là điểm to viền trắng, số trục ở bên phải; chạm để xem số đo + khoảng chuẩn + mức.
+  Trên biểu đồ: **số đo mới nhất (số to) + "Đo ngày …" + nhãn mức**, và **thanh 3 mức** [Nhẹ cân < dưới] [Đạt chuẩn dưới – trên] [Thừa cân > trên] (chiều cao: Thấp còi / Cao vượt chuẩn) có ▼ chỉ mức của con (`LatestSummary`).
+  Bảng chuẩn ở `data/whoStandards.ts` (mốc mỗi tháng tới 24 tháng, sau đó mỗi 6 tháng, nội suy tuyến tính).
 - [x] **Ăn dặm — Thực phẩm** (`/baby/foods`, thêm / sửa `/baby/foods/new|:id`, `FoodsPage` / `FoodFormPage`, dữ liệu `data/foods.ts`): danh sách thực phẩm **đã thử của từng con**
   (chọn con bằng `ChildPicker`): tên, nhóm (`FOOD_GROUPS`), **dễ dị ứng** (tự đánh dấu theo tên có trứng / tôm cua / đậu phộng / sữa / cá… — `looksAllergen`, bỏ được),
   ngày thử lần đầu, **kết quả: Đang thử / Ăn được / Có phản ứng** (+ ghi chú phản ứng; thẻ viền đỏ). **Quy tắc thử món mới 3 ngày** (`TRIAL_DAYS`, `trialInfo`):
