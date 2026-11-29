@@ -18,6 +18,7 @@ import { useFund, useFundRuns } from './data/FundContext'
 import { monthId } from './data/orders'
 import type { FundTransaction, TxType } from './data/types'
 import { ReceiptItemsPopup } from './ReceiptItems'
+import { TxDetailPopup } from './TxDetail'
 
 // "Chuyển" gồm cả chuyển đi và nhận về giữa các quỹ
 type TypeFilter = 'all' | 'deposit' | 'withdraw' | 'interest' | 'transfer'
@@ -72,7 +73,8 @@ function History() {
   const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
   const [fundFilter, setFundFilter] = useState(params.get('fund') ?? 'all')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
-  // Giao dịch rút theo hoá đơn đang mở xem danh sách sản phẩm
+  // Giao dịch đang mở xem chi tiết (chạm thẻ) / rút theo hoá đơn đang mở xem danh sách sản phẩm
+  const [detailOf, setDetailOf] = useState<FundTransaction | null>(null)
   const [receiptOf, setReceiptOf] = useState<FundTransaction | null>(null)
 
   // Giao dịch đã bị tổng kết (tháng đó đã tổng kết, giao dịch ghi trước lúc tổng kết) thì không xoá được.
@@ -174,7 +176,7 @@ function History() {
                     onClose={() => setOpenId((id) => (id === t.id ? null : id))}
                     onDelete={() => remove(t)}
                     onReopen={() => reopen(t)}
-                    onShowReceipt={t.items.length > 0 ? () => setReceiptOf(t) : undefined}
+                    onShowDetail={() => setDetailOf(t)}
                   />
                 ))}
               </div>
@@ -183,7 +185,18 @@ function History() {
         )}
       </ScrollArea>
 
-      {/* Chạm giao dịch rút theo hoá đơn: xem đã mua những gì, bao nhiêu */}
+      {/* Chạm thẻ giao dịch: xem chi tiết (ai ghi, ghi chú đầy đủ…) */}
+      {detailOf && (
+        <TxDetailPopup
+          tx={detailOf}
+          nameOf={nameOf}
+          locked={!detailOf.deleted && detailOf.type !== 'interest' && locked(detailOf)}
+          onShowReceipt={detailOf.items.length > 0 ? () => { setReceiptOf(detailOf); setDetailOf(null) } : undefined}
+          onClose={() => setDetailOf(null)}
+        />
+      )}
+
+      {/* Từ chi tiết giao dịch rút theo hoá đơn: xem đã mua những gì, bao nhiêu */}
       {receiptOf && (
         <ReceiptItemsPopup
           title={receiptOf.note || 'Hoá đơn'}
@@ -234,7 +247,7 @@ function SwipeRow({
   onClose,
   onDelete,
   onReopen,
-  onShowReceipt,
+  onShowDetail,
 }: {
   tx: FundTransaction
   locked: boolean
@@ -244,7 +257,7 @@ function SwipeRow({
   onClose: () => void
   onDelete: () => Promise<void>
   onReopen: () => void
-  onShowReceipt?: () => void // giao dịch rút theo hoá đơn có danh sách sản phẩm: chạm thẻ để xem
+  onShowDetail: () => void // chạm thẻ (không phải trượt): mở chi tiết giao dịch
 }) {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -297,19 +310,15 @@ function SwipeRow({
         )
       }
     >
-      {onShowReceipt ? (
-        // Chạm thẻ (không phải trượt) để xem các sản phẩm của hoá đơn
-        <button
-          type="button"
-          onClick={() => (open ? onClose() : onShowReceipt())}
-          aria-label={`Xem ${tx.items.length} sản phẩm của hoá đơn`}
-          className="block w-full text-left transition active:bg-white/5"
-        >
-          <TxRow tx={tx} fundName={fundName} locked={locked} />
-        </button>
-      ) : (
+      {/* Chạm thẻ (không phải trượt) để xem chi tiết giao dịch; thẻ đang trượt mở thì chạm để đóng */}
+      <button
+        type="button"
+        onClick={() => (open ? onClose() : onShowDetail())}
+        aria-label="Xem chi tiết giao dịch"
+        className="block w-full text-left transition active:bg-white/5"
+      >
         <TxRow tx={tx} fundName={fundName} locked={locked} />
-      )}
+      </button>
     </SwipeActions>
   )
 }
