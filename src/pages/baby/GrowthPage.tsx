@@ -16,7 +16,7 @@ import type { Child } from './data/types'
 import { formatMoney } from '../../lib/format'
 
 // Màn hình Phát triển (/baby/growth): các thẻ chiều cao / cân nặng / vắc xin theo ngày của CON ĐANG CHỌN (chọn con trên thanh tiêu đề, giống Time line).
-// FAB phễu: chạm để chỉ xem các lần tiêm vắc xin, chạm lần nữa để xem lại toàn bộ.
+// FAB tờ giấy: mở Báo cáo phát triển (tổng tiền vắc xin, biểu đồ tốc độ tăng chiều cao / cân nặng). FAB phễu: chạm để chỉ xem các lần tiêm vắc xin, chạm lần nữa để xem lại toàn bộ.
 
 const LIST_CLASS = `${LIST_CARDS_SCROLL} ${LIST_CARDS_GAP} ${FAB_SPACE}`
 const ROW = `${SIZE.listItem} flex items-center gap-3 px-4 transition active:scale-[0.98]`
@@ -116,6 +116,7 @@ export function GrowthPage() {
       )}
       {child && (
         <FabGroup>
+          <FabLink to="/baby/growth/report" icon="report" variant="secondary" label="Báo cáo phát triển" />
           <Fab
             icon="filter"
             variant="secondary"
@@ -140,7 +141,7 @@ export function GrowthPageSkeleton() {
           <Skeleton key={i} className={`${SIZE.listItem} w-full`} />
         ))}
       </ScrollArea>
-      <FabSkeleton count={2} />
+      <FabSkeleton count={3} />
     </PageShell>
   )
 }

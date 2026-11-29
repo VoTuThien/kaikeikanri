@@ -28,6 +28,7 @@ import { FoodFormPage } from './pages/baby/FoodFormPage'
 import { FoodsPage } from './pages/baby/FoodsPage'
 import { GrowthFormPage } from './pages/baby/GrowthFormPage'
 import { GrowthPage } from './pages/baby/GrowthPage'
+import { GrowthReportPage } from './pages/baby/GrowthReportPage'
 import { StatsPage } from './pages/baby/StatsPage'
 import { TimelinePage } from './pages/baby/TimelinePage'
 import { FundLayout } from './pages/fund/components'
@@ -144,6 +145,7 @@ function AppRoutes({ location }: { location?: string }) {
         <Route path="stats" element={<StatsPage />} />
         <Route path="growth" element={<GrowthPage />} />
         <Route path="growth/new" element={<GrowthFormPage />} />
+        <Route path="growth/report" element={<GrowthReportPage />} />
         <Route path="growth/:id" element={<GrowthFormPage />} />
         <Route path="foods" element={<FoodsPage />} />
         <Route path="foods/new" element={<FoodFormPage />} />

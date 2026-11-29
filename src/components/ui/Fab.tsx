@@ -21,7 +21,7 @@ const FAB_SIZE = 'h-14 w-14'
 export const FAB_SPACE = 'pb-20'
 
 // Icon nét trắng theo chức năng
-export type FabIcon = 'add' | 'delete' | 'save' | 'edit' | 'cancel' | 'logout' | 'locate' | 'bell' | 'send' | 'copy' | 'undo' | 'redo' | 'filter' | 'upload' | 'water' | 'harvest' | 'coin' | 'menu' | 'help' | 'clock' | 'skip'
+export type FabIcon = 'add' | 'delete' | 'save' | 'edit' | 'cancel' | 'logout' | 'locate' | 'bell' | 'send' | 'copy' | 'undo' | 'redo' | 'filter' | 'upload' | 'water' | 'harvest' | 'coin' | 'menu' | 'help' | 'clock' | 'skip' | 'report'
 
 const ICON_PATHS: Record<FabIcon, string[]> = {
   add: ['M12 5v14', 'M5 12h14'],
@@ -57,6 +57,8 @@ const ICON_PATHS: Record<FabIcon, string[]> = {
   // Tua nhanh (bỏ qua hiệu ứng / các món còn lại)
   skip: ['M4 6.5l7 5.5-7 5.5V6.5z', 'M12.5 6.5l7 5.5-7 5.5V6.5z'],
   // Đồng xu: bán
+  // Tờ giấy có các dòng kẻ (báo cáo / ghi chú)
+  report: ['M6 3h8.5L18 6.5V21H6z', 'M9 10h6', 'M9 13.5h6', 'M9 17h4'],
   coin: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7.5v9', 'M14.5 9.5c-.4-.9-1.3-1.5-2.5-1.5-1.4 0-2.5.8-2.5 2s1.1 1.6 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2c-1.2 0-2.1-.6-2.5-1.5'],
 }
 

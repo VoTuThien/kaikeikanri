@@ -294,6 +294,11 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
   Danh sách mới nhất trước: ngày, số đo, tuổi lúc đó, dòng vắc xin (💉 tên / "💉 n mũi: A, B" / "Không tiêm vắc xin"); dòng phụ đếm số lần ghi + tổng số mũi; chạm thẻ để sửa / xoá (`SaveDeleteFabs`).
   **FAB phễu (`filter`)**: chạm thì **chỉ xem các lần tiêm vắc xin** (nút có viền sáng, dòng phụ "Chỉ xem tiêm vắc xin"),
   chạm lần nữa xem lại toàn bộ. Chưa có con thì hiện nút "Thêm con".
+  **FAB tờ giấy (`report`, bên trái FAB phễu) → Báo cáo phát triển** (`/baby/growth/report`, `GrowthReportPage`, của con đang chọn, ‹ về Phát triển):
+  2 ô **tổng tiền vắc xin** + số mũi; **biểu đồ đường TỐC ĐỘ TĂNG mỗi tháng** (`GrowthChart`, SVG tự vẽ) — chiều cao cm/tháng (trục trái, xanh) và cân nặng kg/tháng (trục phải, cam)
+  **chung 1 biểu đồ, vạch 0 của 2 trục thẳng hàng** để nhìn ra tháng lớn nhanh / chững lại; điểm viền vàng = **chững lại** (`STALL`: tăng ≤ 0,2 cm hoặc ≤ 0,05 kg / tháng); chạm / kéo để dò số liệu;
+  bảng từng tháng (mới nhất trước: số đo + mức tăng, nhãn "Chững lại"). Cách tính ở `data/growthReport.ts` (`growthMonths`): mỗi tháng lấy lần đo cuối cùng (cao / nặng riêng),
+  tốc độ = chênh lệch với lần đo trước / số tháng cách nhau (bỏ đo tháng nào thì chia đều, tooltip ghi "TB n tháng"); chỉ tháng có đo mới thành điểm.
 - [x] **Ăn dặm — Thực phẩm** (`/baby/foods`, thêm / sửa `/baby/foods/new|:id`, `FoodsPage` / `FoodFormPage`, dữ liệu `data/foods.ts`): danh sách thực phẩm **đã thử của từng con**
   (chọn con bằng `ChildPicker`): tên, nhóm (`FOOD_GROUPS`), **dễ dị ứng** (tự đánh dấu theo tên có trứng / tôm cua / đậu phộng / sữa / cá… — `looksAllergen`, bỏ được),
   ngày thử lần đầu, **kết quả: Đang thử / Ăn được / Có phản ứng** (+ ghi chú phản ứng; thẻ viền đỏ). **Quy tắc thử món mới 3 ngày** (`TRIAL_DAYS`, `trialInfo`):
