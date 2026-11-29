@@ -149,6 +149,8 @@ Dữ liệu gia đình (xem `src/pages/family/data/api.ts`):
      **Mỗi lệnh chỉ chạy 1 lần mỗi tháng** (đã chạy thì hiện "Đã chạy …" và khoá). Chạy trong 1 Firestore transaction (`executeOrders`),
      **tuần tự theo số thứ tự** (lệnh sau thấy số dư đã đổi bởi lệnh trước): kiểm tra lệnh chưa chạy, tính số dư lần lượt — quỹ không đủ tiền thì báo lỗi và **không lệnh nào được chạy**; ghi giao dịch (có `orderId`, `runId`) + số dư + đánh dấu đã chạy cùng lúc.
 - [x] Tra cứu quỹ (`/fund/history`): lịch sử nạp / rút / chuyển / lãi, lọc theo quỹ và loại.
+  **Thẻ giao dịch** (`TxRow`, lề 2 bên hẹp `px-3`): bên trái = **avatar thành viên thực hiện** (`Avatar` theo `createdBy`; lãi tự động = khối icon biểu đồ);
+  dòng trên = [icon loại nạp / rút / chuyển NHỎ] tên quỹ · ngày (+ nhãn Đã xoá / 🔒 đã tổng kết / n SP) … số tiền bên phải; **dòng dưới dành riêng cho GHI CHÚ** (tối đa 2 dòng, không ghi chú thì hiện tên loại mờ).
   **Trượt thẻ giao dịch sang TRÁI** hiện nút thùng rác ở bên phải (chạm 1 lần thành "Xoá?", chạm lần nữa mới xoá) để xoá giao dịch nạp / rút / chuyển nhập sai
   (`deleteTransaction` trong `data/api.ts`, 1 transaction): **không xoá hẳn** mà đánh dấu `deleted` và **hoàn lại số dư** các quỹ như trước giao dịch;
   chuyển quỹ thì xoá cả cặp chuyển đi / nhận về (`pairId`, dữ liệu cũ thì tìm theo ngày giờ + số tiền); hoàn lại làm quỹ âm thì báo lỗi.
@@ -161,6 +163,10 @@ Dữ liệu gia đình (xem `src/pages/family/data/api.ts`):
   người ghi + lúc ghi, nguồn (lệnh chuyển / lương / hoá đơn), **ghi chú đầy đủ** (không cắt), đã tổng kết / đã xoá bởi ai — để kiểm tra lại thành viên nào ghi gì.
   Giao dịch rút theo hoá đơn có thêm nút "Xem n sản phẩm" trong khung chi tiết → mở khung **`ReceiptItemsPopup`** (`src/pages/fund/ReceiptItems.tsx`, dùng chung với Đọc hoá đơn): tên hoá đơn, ngày · quỹ · người rút,
   từng sản phẩm (STT, tên tối đa 2 dòng, SL, thành tiền) và tổng (lệch số đã rút thì ghi thêm "đã rút …").
+  **FAB lịch (`calendar`) → Chi tiêu theo ngày** (`/fund/history/day?date=YYYY-MM-DD`, `DayChatPage`, ‹ về Tra cứu): giao dịch của 1 ngày hiện **như đoạn chat** (cũ → mới, mở ngày thì cuộn xuống tin cuối):
+  mỗi tin = [avatar người thực hiện (`Avatar` theo `createdBy`)] bong bóng "[ghi chú]: số tiền" + dòng nhỏ quỹ · giờ; **của mình bên phải** (bong bóng tím), người khác bên trái (tên ở tin đầu, avatar ở tin cuối của mỗi lượt);
+  lãi = "Tự động"; chuyển quỹ chỉ hiện 1 tin "A → B" (bỏ `transfer_in`); đã xoá = bong bóng xám, số tiền gạch ngang; chạm tin → `TxDetailPopup`. Dòng phụ: số giao dịch · tổng rút · tổng nạp.
+  Đổi ngày: ‹ › hoặc chạm ngày ở giữa (ô `<input type="date">` trong suốt phủ lên, như `ImagePicker`; không chọn ngày tương lai).
 - [x] Thống kê (`/fund/stats`): số dư các quỹ **theo tháng**, lấy từ số liệu lưu lúc tổng kết. 2 tab (`Segmented`):
   **Theo tháng** (‹ Tháng ›, tổng số dư + thay đổi so với tháng trước, bảng số dư từng quỹ + chênh lệch) và
   **Biểu đồ năm** (‹ Năm ›, biểu đồ đường 12 tháng `FundLineChart`, SVG tự vẽ). Biểu đồ **chỉ vẽ đường của quỹ được chạm chọn** ở lưới bên dưới

@@ -90,6 +90,7 @@ function toTransaction(id: string, d: DocumentData): FundTransaction {
     amount: d.amount ?? 0,
     note: d.note ?? '',
     date: toDate(d.date) ?? new Date(),
+    createdBy: d.createdBy ?? '',
     createdByName: d.createdByName ?? '',
     peerFundId: d.peerFundId ?? null,
     pairId: d.pairId ?? null,

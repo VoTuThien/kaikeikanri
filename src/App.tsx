@@ -38,6 +38,7 @@ import { FundHomePage } from './pages/fund/FundHomePage'
 import { FundListPage } from './pages/fund/FundListPage'
 import { FundSettingsPage } from './pages/fund/FundSettingsPage'
 import { HistoryPage } from './pages/fund/HistoryPage'
+import { DayChatPage } from './pages/fund/DayChatPage'
 import { TransactionPage } from './pages/fund/TransactionPage'
 import { ReceiptPage } from './pages/fund/ReceiptPage'
 import { TransferPage } from './pages/fund/TransferPage'
@@ -129,6 +130,7 @@ function AppRoutes({ location }: { location?: string }) {
         <Route path="orders/:id" element={<OrderFormPage />} />
         <Route path="execute" element={<ExecutePage />} />
         <Route path="history" element={<HistoryPage />} />
+        <Route path="history/day" element={<DayChatPage />} />
         <Route path="stats" element={<FundStatsPage />} />
         <Route path="settings" element={<FundSettingsPage />} />
       </Route>

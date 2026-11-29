@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
+import { Avatar } from '../../components/Avatar'
 import { PageShell, ScrollArea } from '../../components/PageShell'
 import { GLASS_CLASS, GlassPanel } from '../../components/ui/GlassPanel'
 import { Segmented, SegmentedSkeleton } from '../../components/ui/Segmented'
@@ -10,7 +11,7 @@ import { Skeleton } from '../../components/ui/Skeleton'
 import { BLOCK_3D, GLOSS_3D } from '../../components/ui/style3d'
 import { SIZE } from '../../components/ui/sizes'
 import { Alert } from '../../components/ui/Alert'
-import { LineIcon } from '../../components/ui/Fab'
+import { FAB_SPACE, FabGroup, FabLink, FabSkeleton, LineIcon } from '../../components/ui/Fab'
 import { SwipeActions } from '../../components/ui/SwipeActions'
 import { formatDate, formatMoney, formatMoneyCompact, formatMonth, toDateInputValue } from '../../lib/format'
 import { deleteTransaction, lockedBySummary } from './data/api'
@@ -155,11 +156,11 @@ function History() {
             <span className="text-sm leading-5 text-white/70">Chưa có giao dịch nào phù hợp.</span>
           </div>
         ) : (
-          groups.map((g) => (
-            <section key={g.month}>
+          groups.map((g, gi) => (
+            <section key={g.month} className={gi === groups.length - 1 ? FAB_SPACE : ''}>
               {/* Tiêu đề tháng dính trên đầu bảng khi cuộn */}
               <h2
-                className={`${SIZE.stickyHeader} sticky top-0 z-10 border-b border-white/10 bg-indigo-950/70 px-6 text-xs leading-8 font-semibold text-white/70 backdrop-blur-xl`}
+                className={`${SIZE.stickyHeader} sticky top-0 z-10 border-b border-white/10 bg-indigo-950/70 px-3 text-xs leading-8 font-semibold text-white/70 backdrop-blur-xl`}
               >
                 {g.month}
               </h2>
@@ -184,6 +185,11 @@ function History() {
           ))
         )}
       </ScrollArea>
+
+      {/* FAB lịch: xem chi tiêu theo ngày dạng đoạn chat */}
+      <FabGroup>
+        <FabLink to="/fund/history/day" icon="calendar" variant="secondary" label="Chi tiêu theo ngày" />
+      </FabGroup>
 
       {/* Chạm thẻ giao dịch: xem chi tiết (ai ghi, ghi chú đầy đủ…) */}
       {detailOf && (
@@ -323,41 +329,53 @@ function SwipeRow({
   )
 }
 
+// Thẻ giao dịch (lề trái / phải hẹp để dành chỗ cho chữ):
+//   [avatar người thực hiện]  [icon loại nhỏ] Tên quỹ · ngày  (huy hiệu: đã xoá / đã tổng kết / n sản phẩm)   số tiền
+//                             Ghi chú (dòng riêng, tối đa 2 dòng; chạm thẻ để xem đầy đủ)
+// Lãi tự động: avatar "Tự động" (icon biểu đồ). Rút theo hoá đơn: huy hiệu 🧾 ở góc avatar + nhãn "n sản phẩm".
+const ROW_X = 'px-3'
+const ROW_AVATAR = 'h-10 w-10 text-xs'
 function TxRow({ tx, fundName, locked }: { tx: FundTransaction; fundName: string; locked?: boolean }) {
   const style = TYPE_STYLE[tx.type]
-  // Rút theo hoá đơn (Đọc hoá đơn) có danh sách sản phẩm: đánh dấu bằng huy hiệu 🧾 + "n sản phẩm ›"
   const fromReceipt = tx.items.length > 0
+  const auto = !tx.createdBy && tx.type === 'interest'
   return (
-    <div className={`${SIZE.row} flex items-center gap-3 px-6 ${tx.deleted ? 'opacity-60 grayscale' : ''}`}>
-      <span className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${BLOCK_3D} ${style.badge}`}>
-        <span className={GLOSS_3D} />
-        <Icon3D emoji={style.icon} className="h-7 w-7" />
+    <div className={`${SIZE.row} flex items-center gap-2.5 ${ROW_X} ${tx.deleted ? 'opacity-60 grayscale' : ''}`}>
+      <span className="relative shrink-0">
+        {auto ? (
+          <span data-round className={`${ROW_AVATAR} relative flex items-center justify-center rounded-full bg-gradient-to-br ${BLOCK_3D} ${style.badge}`}>
+            <span className={GLOSS_3D} />
+            <Icon3D emoji={style.icon} className="h-6 w-6" />
+          </span>
+        ) : (
+          <Avatar uid={tx.createdBy || tx.createdByName} name={tx.createdByName || '?'} size={ROW_AVATAR} />
+        )}
         {fromReceipt && (
-          <span className="absolute -right-1.5 -bottom-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-md shadow-black/40">
+          <span data-round className="absolute -right-1.5 -bottom-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-md shadow-black/40">
             <Icon3D emoji="🧾" className="h-4 w-4" />
           </span>
         )}
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-sm leading-5 font-semibold">{fundName}</span>
+      <span className="flex min-w-0 flex-1 flex-col justify-center">
+        <span className="flex min-w-0 items-center gap-1">
+          {/* Icon loại giao dịch nhỏ trước tên quỹ */}
+          <span data-round className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${style.badge}`}>
+            <Icon3D emoji={style.icon} className="h-3 w-3" />
+          </span>
+          <span className="min-w-0 truncate text-sm leading-5 font-semibold">{fundName}</span>
+          <span className="shrink-0 text-[11px] leading-5 text-white/55 tabular-nums">· {formatDate(tx.date)}</span>
+          {tx.deleted && <span className="shrink-0 bg-rose-400/25 px-1 text-[10px] leading-4 font-semibold text-rose-100">Đã xoá</span>}
+          {!tx.deleted && locked && tx.type !== 'interest' && <Icon3D emoji="🔒" className="h-3.5 w-3.5 shrink-0 opacity-70" />}
           {fromReceipt && (
-            <span className="shrink-0 rounded-md bg-fuchsia-400/25 px-1.5 text-[11px] leading-4 font-semibold text-fuchsia-100">
-              {tx.items.length} sản phẩm ›
-            </span>
+            <span className="shrink-0 bg-fuchsia-400/25 px-1 text-[10px] leading-4 font-semibold text-fuchsia-100">{tx.items.length} SP ›</span>
           )}
+          <span className={`ml-auto shrink-0 pl-1 text-sm leading-5 font-bold tabular-nums ${tx.deleted ? 'text-white/70 line-through' : style.amount}`}>
+            {style.sign}
+            {formatMoney(tx.amount)}
+          </span>
         </span>
-        <span className="block truncate text-xs leading-5 text-white/60">
-          {tx.deleted
-            ? `Đã xoá${tx.deletedByName ? ` bởi ${tx.deletedByName}` : ''} · ${formatDate(tx.date)} · ${tx.note || TYPE_LABEL[tx.type]}`
-            : [locked && tx.type !== 'interest' ? 'Đã tổng kết' : '', formatDate(tx.date), tx.createdByName, tx.note || TYPE_LABEL[tx.type]]
-                .filter(Boolean)
-                .join(' · ')}
-        </span>
-      </span>
-      <span className={`shrink-0 text-sm font-bold ${tx.deleted ? 'text-white/70 line-through' : style.amount}`}>
-        {style.sign}
-        {formatMoney(tx.amount)}
+        {/* Dòng riêng cho ghi chú */}
+        <span className={`line-clamp-2 text-xs leading-4 break-words ${tx.note ? 'text-white/80' : 'text-white/45'}`}>{tx.note || TYPE_LABEL[tx.type]}</span>
       </span>
     </div>
   )
@@ -377,12 +395,12 @@ export function HistoryPageSkeleton() {
         <Skeleton className={`${SIZE.stat} rounded-2xl`} />
       </div>
       <ScrollArea className={`${TABLE_CLASS} !overflow-hidden`}>
-        <div className={`${SIZE.stickyHeader} flex items-center border-b border-white/10 px-6`}>
+        <div className={`${SIZE.stickyHeader} flex items-center border-b border-white/10 px-3`}>
           <Skeleton className="h-3 w-24 rounded-md" />
         </div>
         <div className="divide-y divide-white/10">
           {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-            <div key={i} className={`${SIZE.row} flex items-center gap-3 px-6`}>
+            <div key={i} className={`${SIZE.row} flex items-center gap-2.5 px-3`}>
               <Skeleton className="h-10 w-10 rounded-full" />
               <div className="flex-1 space-y-1">
                 <Skeleton className="h-4 w-28 rounded-md" />
@@ -393,6 +411,7 @@ export function HistoryPageSkeleton() {
           ))}
         </div>
       </ScrollArea>
+      <FabSkeleton count={1} />
     </PageShell>
   )
 }

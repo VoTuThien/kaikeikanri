@@ -22,6 +22,7 @@ export interface FundTransaction {
   amount: number // luôn là số dương
   note: string
   date: Date
+  createdBy: string // uid người nạp / rút (hiện avatar), rỗng với giao dịch lãi tự động
   createdByName: string // tên người nạp / rút, rỗng với giao dịch lãi tự động
   peerFundId: string | null // giao dịch chuyển: quỹ bên kia
   pairId: string | null // giao dịch chuyển: id giao dịch còn lại của cặp chuyển đi / nhận về (dữ liệu cũ chưa có)
