@@ -1,123 +1,245 @@
-import { Link } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
 import { PageShell, ScrollArea } from '../../components/PageShell'
-import { LinkButton } from '../../components/ui/Button'
-import { FAB_SPACE, FabGroup, FabLink, FabSkeleton } from '../../components/ui/Fab'
-import { GlassPanel } from '../../components/ui/GlassPanel'
-import { Icon3D } from '../../components/ui/Icon3D'
-import { LIST_CARD, LIST_CARDS_GAP, LIST_CARDS_SCROLL } from '../../components/ui/listStyle'
+import { GLASS_CLASS, GlassPanel } from '../../components/ui/GlassPanel'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { SIZE } from '../../components/ui/sizes'
 import { ChildPicker, ChildPickerSkeleton } from './components'
 import { useBaby } from './data/BabyContext'
-import { TRIAL_DAYS, trialInfo, useChildFoods, type BabyFood } from './data/foods'
-import { dateOf } from './data/growth'
+import { saveMenuCell, useMonthMenu, type MenuField } from './data/menu'
 
-// Ăn dặm — Thực phẩm đã thử (/baby/foods) của CON ĐANG CHỌN (chọn con trên thanh tiêu đề, giống Time line):
-// mỗi thực phẩm 1 thẻ: đang thử (ngày n/3) / ăn được / có phản ứng (đỏ, kèm ghi chú), đánh dấu nhóm dễ dị ứng.
-// Quy tắc thử món mới 3 ngày: đang có món trong 3 ngày theo dõi thì khung nhắc trên đầu "chưa nên thêm món mới tới …".
-// Món mới ghi trong bữa ăn dặm ở Time line tự được thêm vào đây (đang thử).
+// Thực đơn ăn dặm (/baby/foods, ô "Thực đơn ăn dặm" ở trang chính app Chăm con) của CON ĐANG CHỌN (chọn con trên thanh tiêu đề):
+// - Thanh ‹ Tháng m/yyyy › để chuyển tháng / năm; bảng có đúng 1 hàng cho mỗi ngày của tháng (28 / 29 / 30 / 31 hàng).
+// - Bảng 3 cột: Ngày (số ngày + thứ) | Thực đơn | Ghi chú. Ô Thực đơn / Ghi chú NHẬP TRỰC TIẾP (ô tự cao theo nội dung, xuống dòng được),
+//   RỜI Ô LÀ LƯU (`saveMenuCell`, merge từng ô của từng ngày; mỗi tháng 1 tài liệu `babyMenus/{childId}_{YYYY-MM}` nên các tháng giữ nguyên dữ liệu).
+// - Độ rộng cột: kéo 2 tay cầm ở đường phân cách trên hàng tiêu đề. Độ rộng là TỈ LỆ của bề ngang bảng (tổng luôn 100%) nên bảng không bao giờ tràn màn hình;
+//   kéo 1 đường thì 2 cột 2 bên đổi theo, mỗi cột có bề rộng tối thiểu. Lưu ở localStorage `baby-menu-cols` (giữ khi thoát / mở lại).
+// - Chỉ nội dung bảng cuộn dọc, hàng tiêu đề dính trên đầu (quy ước mục 7).
 
-const LIST_CLASS = `${LIST_CARDS_SCROLL} ${LIST_CARDS_GAP} ${FAB_SPACE}`
-const ROW = `${SIZE.listItem} flex items-center gap-3 px-4 transition active:scale-[0.98]`
-const BANNER = 'flex items-center gap-3 !p-3'
+const COLS_KEY = 'baby-menu-cols'
+const DEFAULT_COLS = [0.17, 0.5, 0.33]
+const MIN_COLS = [0.13, 0.2, 0.18] // tối thiểu: cột Ngày đủ chỗ số + thứ, 2 cột nhập vẫn gõ được
+const HEADER_H = 'h-10'
+const WEEKDAY = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
+const CELL_TEXT = 'text-sm leading-5'
+const MONTH_BAR = `${SIZE.infoBar} grid grid-cols-[2.5rem_1fr_2.5rem] items-center gap-3 !px-3 !py-0`
+const MONTH_BUTTON = 'h-10 w-10 rounded-xl border border-white/25 bg-white/10 text-xl transition active:scale-95'
 
-const dm = (d: Date) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`
-
-function statusLine(f: BabyFood): { text: string; className: string } {
-  if (f.status === 'reaction') return { text: `Có phản ứng${f.reaction ? `: ${f.reaction}` : ''}`, className: 'text-rose-200 font-semibold' }
-  if (f.status === 'ok') return { text: `Ăn được${f.firstTried ? ` · thử từ ${dm(dateOf(f.firstTried))}` : ''}`, className: 'text-emerald-200' }
-  const t = trialInfo(f)
-  if (!t) return { text: 'Đang thử · chưa ghi ngày thử', className: 'text-amber-100' }
-  return t.due
-    ? { text: `Đã đủ ${TRIAL_DAYS} ngày · chạm để cập nhật kết quả`, className: 'text-amber-100 font-semibold' }
-    : { text: `Đang thử · ngày ${t.day}/${TRIAL_DAYS}`, className: 'text-amber-100' }
+function loadCols(): number[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLS_KEY) ?? 'null')
+    if (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && x > 0)) {
+      const sum = v[0] + v[1] + v[2]
+      return v.map((x: number) => x / sum)
+    }
+  } catch {
+    /* dùng mặc định */
+  }
+  return DEFAULT_COLS
 }
 
-function FoodRow({ food }: { food: BabyFood }) {
-  const s = statusLine(food)
-  return (
-    <Link
-      to={`/baby/foods/${food.id}`}
-      className={`${LIST_CARD} ${ROW} ${food.status === 'reaction' ? 'border-rose-300/60 bg-rose-500/15' : ''}`}
-    >
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate text-base leading-6 font-semibold">{food.name}</span>
-          {food.allergen && (
-            <span className="shrink-0 border border-amber-200/50 bg-amber-400/20 px-1.5 text-[10px] leading-4 font-semibold text-amber-100">Dễ dị ứng</span>
-          )}
-        </span>
-        <span className="block truncate text-xs leading-4 text-white/55">{food.group}</span>
-        <span className={`block truncate text-xs leading-5 ${s.className}`}>{s.text}</span>
-      </span>
-      <span className="shrink-0 text-xl leading-none text-white/40" aria-hidden="true">
-        ›
-      </span>
-    </Link>
-  )
-}
+const monthKey = (y: number, m: number) => `${y}-${String(m + 1).padStart(2, '0')}`
+const daysIn = (y: number, m: number) => new Date(y, m + 1, 0).getDate()
 
 export function FoodsPage() {
-  const { loading, child } = useBaby()
-  const foods = useChildFoods()
-  if (loading || !foods) return <FoodsPageSkeleton />
+  const { loading, child, actor } = useBaby()
+  const now = new Date()
+  const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() })
+  const month = monthKey(ym.y, ym.m)
+  const days = useMonthMenu(actor.uid, child?.id ?? null, month)
+  const [cols, setCols] = useState(loadCols)
 
-  const reactions = foods.filter((f) => f.status === 'reaction').length
-  const okCount = foods.filter((f) => f.status === 'ok').length
-  // Món đang trong 3 ngày theo dõi (quy tắc thử món mới)
-  const trials = foods.map((f) => ({ f, t: trialInfo(f) })).filter((x) => x.t && !x.t.due)
-  const due = foods.filter((f) => trialInfo(f)?.due)
-  const subtitle = !child ? 'Chưa có con nào' : `${foods.length} thực phẩm · ${okCount} ăn được${reactions ? ` · ${reactions} có phản ứng` : ''}`
+  if (loading || !days) return <FoodsPageSkeleton />
+
+  const count = daysIn(ym.y, ym.m)
+  const filled = Object.entries(days).filter(([d, v]) => Number(d) <= count && (v.menu.trim() || v.note.trim())).length
+  const shift = (n: number) => setYm(({ y, m }) => ({ y: y + Math.floor((m + n) / 12), m: (((m + n) % 12) + 12) % 12 }))
+  const template = cols.map((c) => `${(c * 100).toFixed(3)}%`).join(' ')
 
   return (
     <PageShell>
-      <AppHeader title="Thực phẩm" subtitle={subtitle} backTo="/baby" right={child ? <ChildPicker /> : undefined} />
-      {!child ? (
-        <GlassPanel className="space-y-4 text-center">
-          <div className="flex h-12 justify-center">
-            <Icon3D emoji="🥕" className="h-12 w-12" />
-          </div>
-          <p className="text-sm leading-5 text-white/70">Danh sách thực phẩm đi theo từng con. Hãy thêm con trước.</p>
-          <LinkButton to="/baby/children/new" variant="primary">
-            Thêm con
-          </LinkButton>
-        </GlassPanel>
-      ) : (
-        <>
-          {/* Nhắc quy tắc thử món mới 3 ngày */}
-          {(trials.length > 0 || due.length > 0) && (
-            <GlassPanel className={BANNER}>
-              <Icon3D emoji="🕒" className="h-8 w-8" />
-              <p className="min-w-0 flex-1 text-xs leading-4 text-amber-100">
-                {trials.length > 0
-                  ? `Đang theo dõi ${trials.map((x) => `${x.f.name} (ngày ${x.t!.day}/${TRIAL_DAYS})`).join(', ')}. Chưa nên cho thử món mới tới hết ${dm(
-                      new Date(Math.max(...trials.map((x) => x.t!.until.getTime()))),
-                    )}.`
-                  : `${due.map((f) => f.name).join(', ')} đã đủ ${TRIAL_DAYS} ngày theo dõi. Chạm vào để ghi kết quả: ăn được hay có phản ứng.`}
-              </p>
-            </GlassPanel>
-          )}
-          <ScrollArea className={LIST_CLASS}>
-            {foods.length === 0 ? (
-              <GlassPanel className="space-y-4 text-center">
-                <div className="flex h-12 justify-center">
-                  <Icon3D emoji="🥕" className="h-12 w-12" />
-                </div>
-                <p className="text-sm leading-5 text-white/70">
-                  Chưa có thực phẩm nào. Bấm dấu cộng để thêm, hoặc ghi bữa ăn dặm ở Time line, món mới sẽ tự được thêm vào đây.
-                </p>
-              </GlassPanel>
-            ) : (
-              foods.map((f) => <FoodRow key={f.id} food={f} />)
-            )}
-          </ScrollArea>
-          <FabGroup>
-            <FabLink to="/baby/foods/new" icon="add" label="Thêm thực phẩm" />
-          </FabGroup>
-        </>
-      )}
+      <AppHeader
+        title="Thực đơn ăn dặm"
+        subtitle={`${filled}/${count} ngày đã có thực đơn`}
+        backTo="/baby"
+        right={child ? <ChildPicker /> : undefined}
+      />
+
+      <GlassPanel className={MONTH_BAR}>
+        <button type="button" aria-label="Tháng trước" className={MONTH_BUTTON} onClick={() => shift(-1)}>
+          ‹
+        </button>
+        <span className="truncate text-center text-sm leading-5 font-semibold">
+          Tháng {ym.m + 1}/{ym.y}
+        </span>
+        <button type="button" aria-label="Tháng sau" className={MONTH_BUTTON} onClick={() => shift(1)}>
+          ›
+        </button>
+      </GlassPanel>
+
+      <ScrollArea className={`${GLASS_CLASS} !p-0`}>
+        <ColumnHeader cols={cols} template={template} onChange={setCols} />
+        <div className="divide-y divide-white/15" data-no-swipe>
+          {Array.from({ length: count }, (_, i) => i + 1).map((d) => (
+            <DayRow
+              key={`${month}-${d}`}
+              day={d}
+              weekday={WEEKDAY[new Date(ym.y, ym.m, d).getDay()]}
+              template={template}
+              value={days[String(d)] ?? { menu: '', note: '' }}
+              onSave={(field, text) => saveMenuCell(child?.id ?? null, month, d, field, text, actor)}
+            />
+          ))}
+        </div>
+      </ScrollArea>
     </PageShell>
+  )
+}
+
+// Hàng tiêu đề dính trên đầu bảng + 2 tay cầm kéo đổi độ rộng cột (ở 2 đường phân cách)
+function ColumnHeader({ cols, template, onChange }: { cols: number[]; template: string; onChange: (cols: number[]) => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ k: number; x: number; start: number[]; width: number } | null>(null)
+  const [active, setActive] = useState<number | null>(null)
+
+  function down(k: number, e: PointerEvent<HTMLDivElement>) {
+    const width = ref.current?.getBoundingClientRect().width ?? 0
+    if (!width) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { k, x: e.clientX, start: cols, width }
+    setActive(k)
+  }
+  function move(e: PointerEvent<HTMLDivElement>) {
+    const d = drag.current
+    if (!d) return
+    const delta = (e.clientX - d.x) / d.width
+    // Đường phân cách k nằm giữa cột k và k+1: 1 cột rộng ra bao nhiêu thì cột kia hẹp lại bấy nhiêu (tổng giữ 100%)
+    const lo = -(d.start[d.k] - MIN_COLS[d.k])
+    const hi = d.start[d.k + 1] - MIN_COLS[d.k + 1]
+    const t = Math.max(lo, Math.min(hi, delta))
+    const next = [...d.start]
+    next[d.k] = d.start[d.k] + t
+    next[d.k + 1] = d.start[d.k + 1] - t
+    onChange(next)
+  }
+  function up() {
+    if (!drag.current) return
+    drag.current = null
+    setActive(null)
+    try {
+      localStorage.setItem(COLS_KEY, JSON.stringify(colsRef.current))
+    } catch {
+      /* không lưu được thì thôi */
+    }
+  }
+  // Giữ giá trị mới nhất để lưu lúc thả tay
+  const colsRef = useRef(cols)
+  colsRef.current = cols
+
+  const edges = [cols[0], cols[0] + cols[1]]
+  return (
+    <div ref={ref} className={`${HEADER_H} sticky top-0 z-10 border-b border-white/25 bg-white/10 backdrop-blur-xl`} data-no-swipe>
+      <div className="grid h-full items-center text-xs leading-4 font-semibold text-white/80" style={{ gridTemplateColumns: template }}>
+        <span className="truncate px-2">Ngày</span>
+        <span className="truncate border-l border-white/20 px-2">Thực đơn</span>
+        <span className="truncate border-l border-white/20 px-2">Ghi chú</span>
+      </div>
+      {/* Tay cầm: vùng chạm rộng 28px ngay trên đường phân cách, có vạch ⋮ cho dễ thấy */}
+      {edges.map((at, k) => (
+        <div
+          key={k}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={k === 0 ? 'Kéo để đổi độ rộng cột Ngày / Thực đơn' : 'Kéo để đổi độ rộng cột Thực đơn / Ghi chú'}
+          className="absolute top-0 flex h-full w-7 -translate-x-1/2 cursor-col-resize touch-none items-center justify-center"
+          style={{ left: `${at * 100}%` }}
+          onPointerDown={(e) => down(k, e)}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
+        >
+          <span className={`h-6 w-1.5 border border-white/50 transition ${active === k ? 'bg-sky-300' : 'bg-white/40'}`} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function DayRow({
+  day,
+  weekday,
+  template,
+  value,
+  onSave,
+}: {
+  day: number
+  weekday: string
+  template: string
+  value: { menu: string; note: string }
+  onSave: (field: MenuField, text: string) => Promise<void>
+}) {
+  return (
+    <div className="grid min-h-11" style={{ gridTemplateColumns: template }}>
+      <div className="flex min-w-0 flex-col items-center justify-center px-1 py-1">
+        <span className="text-sm leading-5 font-bold tabular-nums">{day}</span>
+        <span className={`text-[10px] leading-3 ${weekday === 'CN' ? 'text-rose-200' : 'text-white/50'}`}>{weekday}</span>
+      </div>
+      <Cell label={`Thực đơn ngày ${day}`} value={value.menu} template={template} onSave={(t) => onSave('menu', t)} />
+      <Cell label={`Ghi chú ngày ${day}`} value={value.note} template={template} onSave={(t) => onSave('note', t)} />
+    </div>
+  )
+}
+
+// Ô nhập trực tiếp: tự cao theo nội dung (không cắt chữ), rời ô thì lưu nếu có thay đổi
+function Cell({ label, value, template, onSave }: { label: string; value: string; template: string; onSave: (text: string) => Promise<void> }) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  const [text, setText] = useState(value)
+  const [focused, setFocused] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  // Dữ liệu mới từ server (người khác sửa / chuyển con) thì cập nhật, trừ lúc đang gõ
+  useEffect(() => {
+    if (!focused) setText(value)
+  }, [value, focused])
+
+  // Ô cao vừa nội dung; tính lại khi chữ đổi hoặc khi cột đổi độ rộng
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = '0px'
+    el.style.height = `${el.scrollHeight}px`
+  }, [text, template])
+
+  async function blur() {
+    setFocused(false)
+    const next = text.replace(/\s+$/, '')
+    if (next === value) return
+    setSaving(true)
+    try {
+      await onSave(next)
+    } catch (err) {
+      console.error(err)
+      setText(value)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="relative min-w-0 border-l border-white/15">
+      <textarea
+        ref={ref}
+        rows={1}
+        aria-label={label}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={blur}
+        className={`${CELL_TEXT} block min-h-11 w-full resize-none overflow-hidden border-0 bg-transparent px-2 py-3 break-words text-white outline-none focus:bg-white/10 ${
+          saving ? 'opacity-60' : ''
+        }`}
+      />
+    </div>
   )
 }
 
@@ -125,12 +247,22 @@ export function FoodsPageSkeleton() {
   return (
     <PageShell>
       <AppHeaderSkeleton subtitle right={<ChildPickerSkeleton />} />
-      <ScrollArea className={`${LIST_CLASS} !overflow-hidden`}>
-        {Array.from({ length: 4 }, (_, i) => (
-          <Skeleton key={i} className={`${SIZE.listItem} w-full`} />
-        ))}
+      <GlassPanel className={MONTH_BAR}>
+        <Skeleton className="h-10 w-10 rounded-xl" />
+        <Skeleton className="mx-auto h-4 w-32 rounded-md" />
+        <Skeleton className="h-10 w-10 rounded-xl" />
+      </GlassPanel>
+      <ScrollArea className={`${GLASS_CLASS} !overflow-hidden !p-0`}>
+        <div className={`${HEADER_H} border-b border-white/25 bg-white/10`} />
+        <div className="divide-y divide-white/15">
+          {Array.from({ length: 12 }, (_, i) => (
+            <div key={i} className="flex h-11 items-center gap-3 px-3">
+              <Skeleton className="h-4 w-6 rounded-md" />
+              <Skeleton className="h-3 flex-1 rounded-md" />
+            </div>
+          ))}
+        </div>
       </ScrollArea>
-      <FabSkeleton />
     </PageShell>
   )
 }
