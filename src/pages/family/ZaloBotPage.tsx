@@ -15,7 +15,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useFamily } from '../../contexts/FamilyContext'
 import { loadBotConfig, saveBotConfig, sendBotText, type BotConfig } from '../../lib/zaloBot'
 
-// Bot Zalo của gia đình (/family/zalo-bot, FAB máy bay giấy ở Quản lý gia đình; CHỈ chủ gia đình mở được):
+// Bot Zalo của gia đình (/family/zalo-bot, FAB bánh răng (cài đặt) ở Quản lý gia đình; CHỈ chủ gia đình mở được):
 // - Token bot + ID nhóm Zalo: ô nhập kiểu mật khẩu; đã lưu thì chỉ hiện "********" (KHÔNG BAO GIỜ điền lại giá trị đã lưu). Nhập mới để đổi.
 //   ID nhóm lấy bằng script trên máy tính: `npm run zalo-find-group` (app không đọc được kết quả từ API Zalo, xem src/lib/zaloBot.ts).
 // - Bật / tắt gửi tin, "Ẩn nội dung ghi chú gửi riêng", "Gửi tin thử" (chỉ biết đã gửi đi; xem trong nhóm Zalo có tin không).

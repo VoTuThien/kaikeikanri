@@ -79,7 +79,7 @@ Chỉ thành viên trong cùng gia đình mới xem / sửa được; Security R
   **Chủ gia đình không rời được gia đình mình tạo** (Rules cũng chặn).
   **Chạm 1 thành viên** trong danh sách (mọi người, kể cả không phải chủ gia đình) → mở **`/profile/:uid`: màn hình Thông tin cá nhân ở chế độ CHỈ XEM**
   (tiêu đề "Thông tin thành viên", ô nhập khoá `readOnly`, `Segmented disabled`, không chọn ảnh, không có FAB lưu; ‹ quay lại Quản lý gia đình). Chạm chính mình thì mở `/profile` (sửa được).
-- **Bot Zalo báo tin ghi chú vào nhóm Zalo của gia đình** (`/family/zalo-bot`, `ZaloBotPage`, mở bằng FAB máy bay giấy ở Quản lý gia đình; **CHỈ chủ gia đình**):
+- **Bot Zalo báo tin ghi chú vào nhóm Zalo của gia đình** (`/family/zalo-bot`, `ZaloBotPage`, mở bằng FAB bánh răng (`settings`) ở Quản lý gia đình; **CHỈ chủ gia đình**):
   ô **Token bot** + **ID nhóm Zalo** (kiểu mật khẩu; đã lưu thì chỉ hiện `********`, KHÔNG BAO GIỜ điền lại giá trị đã lưu; nhập mới để đổi, để trống là giữ nguyên),
   "Gửi tin báo ghi chú" (bật / tắt), **"Ẩn nội dung ghi chú gửi riêng"** (tin chỉ còn tên + số nội dung; ghi chú chung vẫn ghi rõ), nút "Gửi tin thử".
   **KHÔNG có máy chủ / Cloud Functions (người dùng chọn, không nâng gói Blaze): tin gửi THẲNG TỪ ĐIỆN THOẠI** của người thao tác (`src/lib/zaloBot.ts`):
@@ -326,7 +326,7 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
   **Ô Thực đơn chỉ hiện tên các món (mỗi món 1 dòng), CHẠM để mở màn hình Thực đơn của ngày đó** (`/baby/foods/day/YYYY-MM-DD`, `MenuDayPage`, ‹ về đúng tháng nhờ `?month=YYYY-MM` trên URL):
   mỗi **món ăn** 1 thẻ = **tên món** + **danh sách nguyên liệu** (chỉ có tên; chip có × để bỏ, ô "Thêm nguyên liệu" + nút +, Enter để thêm); FAB [+ thêm món] [lưu] (`saveDayDishes`, thay cả danh sách món của ngày; có `useUnsavedChanges`).
   **Gõ tên món → gợi ý các món đã từng ăn** (như gợi ý ở Tạo ghi chú: không phân biệt dấu / hoa thường, tối đa 4), chọn thì **điền luôn nguyên liệu của LẦN ĂN MỚI NHẤT** (nếu món chưa có nguyên liệu);
-  **gõ nguyên liệu → gợi ý nguyên liệu đã từng dùng** (trùng tên thì lấy đúng cách viết cũ). Món để trống tên mà có nguyên liệu thì tên = "A + B".
+  **gõ nguyên liệu → gợi ý nguyên liệu đã từng dùng** (trùng tên thì lấy đúng cách viết cũ). Món để trống tên mà có nguyên liệu thì tên = "A + B". **Tên món dạng "Cà rốt + bí đỏ" thì rời ô tên (và khi lưu) TỰ THÊM nguyên liệu Cà rốt, Bí đỏ** (không trùng cái đã có).
   Ô **Ghi chú nhập trực tiếp**, **rời ô là lưu** (`saveMenuNote`: `setDoc` merge đúng ô của đúng ngày → không đè ngày khác).
   **2 FAB**: [bát `dish`] → **Món ăn** (`/baby/foods/dishes`, `DishesPage`): các món đã từng ăn (mới nhất trước), chạm thẻ xem **nguyên liệu của lần ăn mới nhất** + ngày ăn cuối + số ngày;
   [cà rốt `ingredient`] → **Nguyên liệu** (`/baby/foods/ingredients`, `IngredientsPage`): chạm thẻ xem **dùng trong các món nào**, **dùng chung với nguyên liệu nào**, ngày chế biến cuối.

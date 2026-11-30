@@ -28,6 +28,7 @@ import {
 // - Danh sách MÓN ĂN, mỗi món 1 thẻ: [tên món] [X bỏ món] / các nguyên liệu (chạm × để bỏ) / [ô thêm nguyên liệu] [+].
 // - Gõ tên món: gợi ý các món đã từng ăn (không phân biệt dấu / hoa thường, như gợi ý ở Tạo ghi chú); chọn gợi ý thì điền luôn
 //   NGUYÊN LIỆU CỦA LẦN ĂN MỚI NHẤT (nếu món đang nhập chưa có nguyên liệu).
+// - Tên món dạng "Cà rốt + bí đỏ": rời ô tên (và khi lưu) thì TỰ THÊM các nguyên liệu Cà rốt, Bí đỏ (`namedIngredients`, không trùng cái đã có).
 // - Gõ nguyên liệu: gợi ý các nguyên liệu đã từng dùng; Enter / nút + để thêm. Trùng tên nguyên liệu đã có thì dùng đúng cách viết cũ.
 // - FAB [+ thêm món] [lưu]. Lưu = thay cả danh sách món của ngày (`saveDayDishes`); món để trống tên mà có nguyên liệu thì tên = "A + B".
 //   Chữ đang gõ dở ở ô nguyên liệu cũng được thêm khi lưu. Có thay đổi chưa lưu thì rời màn hình sẽ hỏi (quy ước mục 20).
@@ -113,6 +114,22 @@ function MenuDayForm({
   const known = new Map(ingredients.map((i) => [nameKey(i.name), i.name]))
   const canonical = (text: string) => known.get(nameKey(text)) ?? cleanName(text)
 
+  // Tên món "A + B" -> nguyên liệu A, B (viết hoa chữ đầu, theo cách viết đã từng dùng)
+  const namedIngredients = (name: string) =>
+    name.includes('+')
+      ? name
+          .split('+')
+          .map(cleanName)
+          .filter(Boolean)
+          .map((x) => canonical(x[0].toLocaleUpperCase('vi') + x.slice(1)))
+      : []
+  function fillFromName(key: string) {
+    update(key, (r) => {
+      const add = namedIngredients(r.name)
+      return add.length ? { ...r, ingredients: uniqueNames([...r.ingredients, ...add]) } : r
+    })
+  }
+
   function addIngredient(key: string, text: string) {
     const name = cleanName(text)
     if (!name) return
@@ -137,7 +154,7 @@ function MenuDayForm({
     const list: Dish[] = []
     const seen = new Set<string>()
     for (const r of rows) {
-      const ings = uniqueNames([...r.ingredients, ...(cleanName(r.draft) ? [canonical(r.draft)] : [])])
+      const ings = uniqueNames([...r.ingredients, ...namedIngredients(r.name), ...(cleanName(r.draft) ? [canonical(r.draft)] : [])])
       const name = cleanName(r.name) || ings.join(' + ')
       if (!name || seen.has(nameKey(name))) continue
       seen.add(nameKey(name))
@@ -180,6 +197,7 @@ function MenuDayForm({
               }
               ingredientTips={(text) => suggestNames(ingredients, text, r.ingredients)}
               onName={(name) => update(r.key, (x) => ({ ...x, name }))}
+              onNameDone={() => fillFromName(r.key)}
               onPickDish={(d) => update(r.key, (x) => ({ ...x, name: d.name, ingredients: x.ingredients.length ? x.ingredients : d.ingredients }))}
               onDraft={(draft) => update(r.key, (x) => ({ ...x, draft }))}
               onAddIngredient={(text) => addIngredient(r.key, text)}
@@ -205,6 +223,7 @@ function DishCard({
   dishTips,
   ingredientTips,
   onName,
+  onNameDone,
   onPickDish,
   onDraft,
   onAddIngredient,
@@ -217,6 +236,7 @@ function DishCard({
   dishTips: (text: string) => DishInfo[]
   ingredientTips: (text: string) => IngredientInfo[]
   onName: (name: string) => void
+  onNameDone: () => void
   onPickDish: (d: DishInfo) => void
   onDraft: (text: string) => void
   onAddIngredient: (text: string) => void
@@ -261,7 +281,10 @@ function DishCard({
             value={row.name}
             onChange={(e) => onName(e.target.value)}
             onFocus={focus('name')}
-            onBlur={blur('name')}
+            onBlur={() => {
+              blur('name')()
+              onNameDone()
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()

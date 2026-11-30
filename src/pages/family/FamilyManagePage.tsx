@@ -249,7 +249,7 @@ function FamilyManage({
       {isOwner ? (
         <FabGroup>
           {/* Bot Zalo báo tin ghi chú vào nhóm Zalo của gia đình (chỉ chủ gia đình) */}
-          <FabLink to="/family/zalo-bot" icon="send" label="Bot Zalo" variant="secondary" />
+          <FabLink to="/family/zalo-bot" icon="settings" label="Cài đặt bot Zalo" variant="secondary" />
           <Fab
             type="submit"
             form={FORM_ID}

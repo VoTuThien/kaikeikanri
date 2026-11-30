@@ -21,7 +21,7 @@ const FAB_SIZE = 'h-14 w-14'
 export const FAB_SPACE = 'pb-20'
 
 // Icon nét trắng theo chức năng
-export type FabIcon = 'add' | 'delete' | 'save' | 'edit' | 'cancel' | 'logout' | 'locate' | 'bell' | 'send' | 'copy' | 'undo' | 'redo' | 'filter' | 'upload' | 'water' | 'harvest' | 'coin' | 'menu' | 'help' | 'clock' | 'skip' | 'report' | 'calendar' | 'dish' | 'ingredient'
+export type FabIcon = 'add' | 'delete' | 'save' | 'edit' | 'cancel' | 'logout' | 'locate' | 'bell' | 'send' | 'copy' | 'undo' | 'redo' | 'filter' | 'upload' | 'water' | 'harvest' | 'coin' | 'menu' | 'help' | 'clock' | 'skip' | 'report' | 'calendar' | 'dish' | 'ingredient' | 'settings'
 
 const ICON_PATHS: Record<FabIcon, string[]> = {
   add: ['M12 5v14', 'M5 12h14'],
@@ -60,6 +60,11 @@ const ICON_PATHS: Record<FabIcon, string[]> = {
   // Tờ lịch: khung + 2 khoen + vạch ngang + các ô ngày
   calendar: ['M4.5 6.5h15v13.5h-15z', 'M8 4v4', 'M16 4v4', 'M4.5 10.5h15', 'M8.5 14h.01', 'M12 14h.01', 'M15.5 14h.01', 'M8.5 17h.01', 'M12 17h.01'],
   // Tờ giấy có các dòng kẻ (báo cáo / ghi chú)
+  // Bánh răng: cài đặt (8 răng quanh vòng tròn + lỗ giữa)
+  settings: [
+    'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    'M10.3 3.5h3.4l.5 2.4 1.6.9 2.3-.8 1.7 2.9-1.8 1.6v1.9l1.8 1.6-1.7 2.9-2.3-.8-1.6.9-.5 2.4h-3.4l-.5-2.4-1.6-.9-2.3.8-1.7-2.9 1.8-1.6v-1.9L4.2 8.9l1.7-2.9 2.3.8 1.6-.9z',
+  ],
   // Bát có hơi nóng: danh sách món ăn
   dish: ['M3.5 12h17a8.5 8.5 0 0 1-17 0z', 'M8 21h8', 'M9 8.5c0-1.2 1-1.3 1-2.5s-1-1.3-1-2.5', 'M14 8.5c0-1.2 1-1.3 1-2.5s-1-1.3-1-2.5'],
   // Củ cà rốt có lá: danh sách nguyên liệu
