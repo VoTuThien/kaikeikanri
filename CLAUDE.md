@@ -338,7 +338,7 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
   Món có sẵn hiện chỉ nhập bằng script (30/11/2026 đã nhập 60 món "Thịt bò / gà / heo / Trứng + …" cho nhà Nhím), app chưa có màn hình sửa danh sách này.
   **Chọn ngày → tạo ghi chú nguyên liệu**: **chạm ô Ngày để chọn / bỏ chọn** (nhiều ngày, cả các tháng khác; hàng đã chọn nền xanh + ✓, dòng phụ "Đã chọn n ngày"), có chọn thì thêm FAB [X] bỏ chọn hết.
   **FAB tờ ghi chú (`note`)** gom MỌI nguyên liệu của các món trong các ngày đã chọn (không trùng, dùng ở nhiều ngày hơn đứng trước, cùng số theo ABC; `ingredientsOf`)
-  rồi mở **Tạo ghi chú** của app Ghi chú (`/note/sent/new`) **điền sẵn** tên "Nguyên liệu ăn dặm 27/11, 28/11" + mỗi nguyên liệu 1 thẻ (router state `prefill: { name, texts }`, `NoteFormPage` đọc khi tạo mới; coi như chưa lưu).
+  rồi mở **Tạo ghi chú** của app Ghi chú (`/note/sent/new`) **điền sẵn** tên "Nguyên liệu ăn dặm 27/11, 28/11" + mỗi nguyên liệu 1 thẻ (router state `prefill: { name, texts, returnTo }`, `NoteFormPage` đọc khi tạo mới; coi như chưa lưu); **lưu xong hoặc bấm ‹ đều quay lại Thực đơn ăn dặm** đúng tháng đang xem (`returnTo`).
   Vd 27/11 "Su su + khoai tây", 28/11 "Su su + cà rốt" → Su su, Cà rốt, Khoai tây. Món chưa có nguyên liệu (vd "Cháo bí đỏ") không góp gì.
   **Kéo 2 tay cầm ở đường phân cách trên hàng tiêu đề để đổi độ rộng cột**: độ rộng là tỉ lệ bề ngang bảng (tổng 100%, không tràn màn hình), 1 cột rộng ra thì cột bên cạnh hẹp lại,
   mỗi cột có bề rộng tối thiểu (`MIN_COLS`); lưu ở localStorage `baby-menu-cols`. Hàng tiêu đề dính, chỉ bảng cuộn dọc.

@@ -26,7 +26,8 @@ import { useChanged, useUnsavedChanges } from '../../components/UnsavedGuard'
 // Thanh tiêu đề có avatar người nhận (MemberPicker, chạm để đổi người nhận — cả khi sửa: lưu thì ghi chú chuyển sang người mới, đứng cuối danh sách của họ);
 // Sửa: FAB [upload] gộp các nội dung CHƯA XONG của các ghi chú khác (cùng người nhận) vào cuối ghi chú này (popup chọn nhiều, [Đóng] / [Chuyển]).
 // ngay dưới thanh tiêu đề là "Gửi cho: …"; danh sách các thẻ nội dung tách rời (kéo ≡ / sửa số để đổi thứ tự, trượt trái để xoá, đang gõ thì gợi ý từ Thẻ ghi chú).
-// Tạo mới có thể được ĐIỀN SẴN từ màn hình khác qua router state `prefill: { name, texts }` (vd Thực đơn ăn dặm: nguyên liệu các ngày đã chọn); khi đó coi như đang có thay đổi chưa lưu.
+// Tạo mới có thể được ĐIỀN SẴN từ màn hình khác qua router state `prefill: { name, texts, returnTo }` (vd Thực đơn ăn dặm: nguyên liệu các ngày đã chọn); khi đó coi như đang có thay đổi chưa lưu,
+// và nút ‹ / lưu xong đều quay về `returnTo` (màn hình đã mở form) thay vì danh sách ghi chú.
 // Lưu xong quay về danh sách ghi chú; thẻ có nội dung mới được lưu vào Thẻ ghi chú để gợi ý lần sau. Sửa thì thẻ cũ giữ trạng thái đã xong.
 
 // Ô số thứ tự + tên ghi chú: cùng kiểu với 1 hàng thẻ (ô số hẹp bên trái, ô nhập rộng bên phải)
@@ -102,7 +103,7 @@ function NoteForm({
   const isNew = !note
   // Điền sẵn từ màn hình khác (chỉ khi tạo mới, không phải tạo từ ghi chú khác)
   const location = useLocation()
-  const prefill = isNew && !source ? ((location.state as { prefill?: { name?: string; texts?: string[] } } | null)?.prefill ?? null) : null
+  const prefill = isNew && !source ? ((location.state as { prefill?: { name?: string; texts?: string[]; returnTo?: string } } | null)?.prefill ?? null) : null
   // Người nhận lúc mở: sửa thì theo ghi chú; tạo mới thì theo người đang chọn ở danh sách (?to=), không có thì chính mình
   // Mặc định là "Cả gia đình" (ghi chú chung)
   const allMembers = [ALL_MEMBER, ...members]
@@ -112,7 +113,7 @@ function NoteForm({
   const [toUid, setToUid] = useState(initialTo)
   const to = allMembers.find((m) => m.uid === toUid) ?? (note ? undefined : ALL_MEMBER)
   const toLabel = note && !to ? note.toName : recipientLabel(to, actor.uid)
-  const back = `/note/sent?to=${note?.toUid ?? toUid}`
+  const back = prefill?.returnTo ?? `/note/sent?to=${note?.toUid ?? toUid}`
   // Ghi chú đang sửa được chuyển sang người nhận khác
   const changedTo = !!note && toUid !== note.toUid
 
@@ -263,7 +264,7 @@ function NoteForm({
           pos,
         )
       }
-      leave(`/note/sent?to=${toUid}`)
+      leave(prefill?.returnTo ?? `/note/sent?to=${toUid}`)
     } catch (err) {
       console.error(err)
       setError(err instanceof Error && err.message.startsWith('Ghi chú') ? err.message : 'Lưu thất bại. Vui lòng thử lại.')
