@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
 import { PageShell, ScrollArea } from '../../components/PageShell'
-import { FAB_SPACE, FabGroup, FabLink, FabSkeleton } from '../../components/ui/Fab'
+import { Alert } from '../../components/ui/Alert'
+import { FAB_SPACE, Fab, FabGroup, FabLink, FabSkeleton } from '../../components/ui/Fab'
 import { GLASS_CLASS, GlassPanel } from '../../components/ui/GlassPanel'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { SIZE } from '../../components/ui/sizes'
 import { ChildPicker, ChildPickerSkeleton } from './components'
 import { useBaby } from './data/BabyContext'
-import { saveMenuNote, useMonthMenu, type MenuDay } from './data/menu'
+import { nameKey, saveMenuNote, useAllMenus, useMonthMenu, type MenuDay, type MonthMenu } from './data/menu'
 
 // Thực đơn ăn dặm (/baby/foods, ô "Thực đơn ăn dặm" ở trang chính app Chăm con) của CON ĐANG CHỌN (chọn con trên thanh tiêu đề):
 // - Thanh ‹ Tháng m/yyyy › để chuyển tháng / năm; bảng có đúng 1 hàng cho mỗi ngày của tháng (28 / 29 / 30 / 31 hàng).
@@ -16,7 +17,10 @@ import { saveMenuNote, useMonthMenu, type MenuDay } from './data/menu'
 //   (/baby/foods/day/YYYY-MM-DD, `MenuDayPage`: nhập các món + nguyên liệu). Ô Ghi chú NHẬP TRỰC TIẾP (ô tự cao theo nội dung, xuống dòng được),
 //   RỜI Ô LÀ LƯU (`saveMenuNote`, merge đúng ô của ngày đó; mỗi tháng 1 tài liệu `babyMenus/{childId}_{YYYY-MM}` nên các tháng giữ nguyên dữ liệu).
 // - Tháng đang xem nằm trên URL (?month=YYYY-MM) để từ màn hình Thực đơn quay lại đúng tháng.
-// - 2 FAB: [bát] danh sách Món ăn đã từng nhập (/baby/foods/dishes), [cà rốt] danh sách Nguyên liệu (/baby/foods/ingredients).
+// - FAB: [cà rốt] danh sách Nguyên liệu (/baby/foods/ingredients), [bát] danh sách Món ăn (/baby/foods/dishes), [ghi chú] tạo ghi chú từ các ngày đã chọn.
+// - CHỌN NGÀY: chạm ô Ngày để chọn / bỏ chọn (chọn được nhiều ngày, cả ở các tháng khác); có ngày đã chọn thì hiện thêm FAB [X] bỏ chọn hết.
+//   FAB [ghi chú] gom MỌI nguyên liệu của các món trong các ngày đã chọn (không trùng; dùng nhiều ngày nhất đứng trước, cùng số thì theo ABC)
+//   rồi mở Tạo ghi chú (/note/sent/new, app Ghi chú) điền sẵn tên "Nguyên liệu ăn dặm …" + mỗi nguyên liệu 1 thẻ (`ingredientsOf`, router state `prefill`).
 // - Độ rộng cột: kéo 2 tay cầm ở đường phân cách trên hàng tiêu đề. Độ rộng là TỈ LỆ của bề ngang bảng (tổng luôn 100%) nên bảng không bao giờ tràn màn hình;
 //   kéo 1 đường thì 2 cột 2 bên đổi theo, mỗi cột có bề rộng tối thiểu. Lưu ở localStorage `baby-menu-cols` (giữ khi thoát / mở lại).
 // - Chỉ nội dung bảng cuộn dọc, hàng tiêu đề dính trên đầu (quy ước mục 7).
@@ -63,9 +67,25 @@ export function FoodsPage() {
   }
   const month = monthKey(ym.y, ym.m)
   const days = useMonthMenu(actor.uid, child?.id ?? null, month)
+  const all = useAllMenus(actor.uid, child?.id ?? null)
   const [cols, setCols] = useState(loadCols)
+  // Các ngày đã chọn ("YYYY-MM-DD"), để tạo ghi chú nguyên liệu
+  const [picked, setPicked] = useState<string[]>([])
+  const [error, setError] = useState('')
+  const navigate = useNavigate()
 
   if (loading || !days) return <FoodsPageSkeleton />
+
+  const toggle = (date: string) => {
+    setError('')
+    setPicked((list) => (list.includes(date) ? list.filter((x) => x !== date) : [...list, date].sort()))
+  }
+  function makeNote() {
+    if (picked.length === 0) return setError('Chạm vào ô Ngày để chọn các ngày cần lấy nguyên liệu.')
+    const texts = ingredientsOf(all ?? { [month]: days! }, picked)
+    if (texts.length === 0) return setError('Các món của những ngày đã chọn chưa có nguyên liệu nào.')
+    navigate('/note/sent/new', { state: { prefill: { name: noteName(picked), texts } } })
+  }
 
   const count = daysIn(ym.y, ym.m)
   const filled = Object.entries(days).filter(([d, v]) => Number(d) <= count && (v.dishes.length > 0 || v.note.trim())).length
@@ -76,7 +96,7 @@ export function FoodsPage() {
     <PageShell>
       <AppHeader
         title="Thực đơn ăn dặm"
-        subtitle={`${filled}/${count} ngày đã có thực đơn`}
+        subtitle={picked.length ? `Đã chọn ${picked.length} ngày · chạm ô Ngày để bỏ chọn` : `${filled}/${count} ngày đã có thực đơn`}
         backTo="/baby"
         right={child ? <ChildPicker /> : undefined}
       />
@@ -93,6 +113,8 @@ export function FoodsPage() {
         </button>
       </GlassPanel>
 
+      {error && <Alert type="error">{error}</Alert>}
+
       <ScrollArea className={`${GLASS_CLASS} !p-0`}>
         <ColumnHeader cols={cols} template={template} onChange={setCols} />
         <div className={`divide-y divide-white/15 ${FAB_SPACE}`} data-no-swipe>
@@ -104,6 +126,8 @@ export function FoodsPage() {
               template={template}
               value={days[String(d)] ?? EMPTY_DAY}
               href={`/baby/foods/day/${month}-${String(d).padStart(2, '0')}`}
+              picked={picked.includes(`${month}-${String(d).padStart(2, '0')}`)}
+              onPick={() => toggle(`${month}-${String(d).padStart(2, '0')}`)}
               onSaveNote={(text) => saveMenuNote(child?.id ?? null, month, d, text, actor)}
             />
           ))}
@@ -111,11 +135,38 @@ export function FoodsPage() {
       </ScrollArea>
 
       <FabGroup>
+        {picked.length > 0 && <Fab icon="cancel" label="Bỏ chọn các ngày" variant="secondary" onClick={() => setPicked([])} />}
         <FabLink to="/baby/foods/ingredients" icon="ingredient" label="Danh sách nguyên liệu" variant="secondary" />
-        <FabLink to="/baby/foods/dishes" icon="dish" label="Danh sách món ăn" />
+        <FabLink to="/baby/foods/dishes" icon="dish" label="Danh sách món ăn" variant="secondary" />
+        <Fab icon="note" label={`Tạo ghi chú nguyên liệu (${picked.length} ngày)`} onClick={makeNote} className={picked.length ? '' : 'opacity-60'} />
       </FabGroup>
     </PageShell>
   )
+}
+
+// Nguyên liệu của mọi món trong các ngày đã chọn: không trùng (không phân biệt hoa thường), dùng ở nhiều ngày hơn đứng trước, cùng số thì theo ABC
+export function ingredientsOf(all: Record<string, MonthMenu>, dates: string[]) {
+  const found = new Map<string, { name: string; days: number }>()
+  for (const date of dates) {
+    const day = all[date.slice(0, 7)]?.[String(Number(date.slice(8)))]
+    const seen = new Set<string>()
+    for (const dish of day?.dishes ?? [])
+      for (const ing of dish.ingredients) {
+        const k = nameKey(ing)
+        if (!k || seen.has(k)) continue
+        seen.add(k)
+        const cur = found.get(k)
+        found.set(k, { name: cur?.name ?? ing, days: (cur?.days ?? 0) + 1 })
+      }
+  }
+  return [...found.values()].sort((a, b) => b.days - a.days || a.name.localeCompare(b.name, 'vi')).map((x) => x.name)
+}
+
+// Tên ghi chú: "Nguyên liệu ăn dặm 27/11, 28/11" (nhiều hơn 4 ngày thì "27/11 – 30/12 (6 ngày)")
+function noteName(dates: string[]) {
+  const dm = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`
+  const list = dates.length > 4 ? `${dm(dates[0])} – ${dm(dates[dates.length - 1])} (${dates.length} ngày)` : dates.map(dm).join(', ')
+  return `Nguyên liệu ăn dặm ${list}`
 }
 
 // Hàng tiêu đề dính trên đầu bảng + 2 tay cầm kéo đổi độ rộng cột (ở 2 đường phân cách)
@@ -193,6 +244,8 @@ function DayRow({
   template,
   value,
   href,
+  picked,
+  onPick,
   onSaveNote,
 }: {
   day: number
@@ -200,14 +253,24 @@ function DayRow({
   template: string
   value: MenuDay
   href: string
+  picked: boolean
+  onPick: () => void
   onSaveNote: (text: string) => Promise<void>
 }) {
   return (
-    <div className="grid min-h-11" style={{ gridTemplateColumns: template }}>
-      <div className="flex min-w-0 flex-col items-center justify-center px-1 py-1">
+    <div className={`grid min-h-11 transition ${picked ? 'bg-sky-400/20' : ''}`} style={{ gridTemplateColumns: template }}>
+      {/* Ô Ngày: chạm để chọn / bỏ chọn ngày (tạo ghi chú nguyên liệu) */}
+      <button
+        type="button"
+        aria-pressed={picked}
+        aria-label={`${picked ? 'Bỏ chọn' : 'Chọn'} ngày ${day}`}
+        onClick={onPick}
+        className={`relative flex min-w-0 flex-col items-center justify-center px-1 py-1 transition active:bg-white/15 ${picked ? 'shadow-[inset_3px_0_0_rgb(125,211,252)]' : ''}`}
+      >
         <span className="text-sm leading-5 font-bold tabular-nums">{day}</span>
         <span className={`text-[10px] leading-3 ${weekday === 'CN' ? 'text-rose-200' : 'text-white/50'}`}>{weekday}</span>
-      </div>
+        {picked && <span className="absolute top-0.5 right-0.5 text-[10px] leading-3 font-bold text-sky-200">✓</span>}
+      </button>
       {/* Ô Thực đơn: chỉ xem, chạm để mở màn hình Thực đơn của ngày */}
       <Link
         to={href}
@@ -294,7 +357,7 @@ export function FoodsPageSkeleton() {
           ))}
         </div>
       </ScrollArea>
-      <FabSkeleton count={2} />
+      <FabSkeleton count={3} />
     </PageShell>
   )
 }

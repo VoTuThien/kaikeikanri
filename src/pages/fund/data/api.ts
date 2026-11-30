@@ -97,6 +97,32 @@ export async function deleteFund(fundId: string, ids: string[]) {
   await reorderFunds(ids.filter((id) => id !== fundId))
 }
 
+// Rút / nạp NHIỀU giao dịch cùng lúc vào 1 quỹ (vd đọc ảnh lịch sử giao dịch MoMo ở màn hình Rút quỹ): 1 batch, số dư trừ / cộng tổng
+export async function addTransactions(
+  fundId: string,
+  type: 'deposit' | 'withdraw',
+  list: { amount: number; date: Date; note: string }[],
+  by: Actor,
+) {
+  const batch = writeBatch(requireDb())
+  let total = 0
+  for (const t of list) {
+    total += t.amount
+    batch.set(doc(txCol()), {
+      fundId,
+      type,
+      amount: t.amount,
+      note: t.note,
+      date: Timestamp.fromDate(t.date),
+      createdAt: serverTimestamp(),
+      createdBy: by.uid,
+      createdByName: by.name,
+    })
+  }
+  batch.update(doc(fundsCol(), fundId), { balance: increment(type === 'deposit' ? total : -total) })
+  await commit(batch.commit())
+}
+
 export async function addTransaction(
   fundId: string,
   type: 'deposit' | 'withdraw',

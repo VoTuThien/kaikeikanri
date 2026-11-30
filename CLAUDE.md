@@ -131,7 +131,11 @@ Dữ liệu gia đình (xem `src/pages/family/data/api.ts`):
   Có danh sách sản phẩm thì **lưu kèm vào giao dịch rút**: `receipt` (loại) + `items` = `[{ name, qty, amount }]` (`addTransaction` tham số `receipt`).
   Thêm loại hoá đơn mới: thêm vào `RECEIPT_KINDS` + hàm tách riêng trong `receiptParse.ts`.
 - [x] Nạp vào quỹ (`/fund/deposit`)
-- [x] Rút từ quỹ (`/fund/withdraw`)
+- [x] Rút từ quỹ (`/fund/withdraw`). **FAB [quét] (`scan`, `FabImage` = ô chọn ảnh phủ lên FAB) đọc ẢNH CHỤP MÀN HÌNH LỊCH SỬ GIAO DỊCH** (vd "Giao dịch gần đây" của ví MoMo)
+  bằng Tesseract ngay trên máy (`readReceiptText`), tách giao dịch bằng `parseMomo` (`data/momoParse.ts`: mỗi dòng "giờ - ngày/tháng" kết thúc 1 giao dịch, số tiền = số cuối cùng không phải "Số dư ví",
+  có dấu "+" (tiền vào) thì bỏ; tên giao dịch dùng làm gợi ý ghi chú). **Chỉ giữ giao dịch có ngày = ô Ngày trên màn hình** (đổi ngày thì lọc lại; không có thì báo các ngày đọc được).
+  Màn hình chuyển sang danh sách: [Nhóm quỹ | Ngày], số dư + tổng rút, mỗi giao dịch 1 thẻ [giờ · tên] [X bỏ] / `MoneyField` / ô **ghi chú người dùng tự nhập**;
+  FAB [X bỏ kết quả] [đọc ảnh khác] [lưu] → **tạo đúng số giao dịch rút tương ứng** (`addTransactions`, 1 batch, giờ theo ảnh; tổng vượt số dư thì báo lỗi). Đã thử ảnh MoMo mẫu: đọc đủ 4 giao dịch.
 - [x] Chuyển quỹ (`/fund/transfer`): chuyển tiền từ quỹ A sang quỹ B (giao diện giống nạp / rút, có 2 ô chọn "Từ quỹ" / "Sang quỹ",
   chọn trùng thì tự đổi chỗ 2 quỹ). Ghi 2 giao dịch `transfer_out` / `transfer_in` (có `peerFundId`) và cập nhật 2 số dư trong cùng 1 batch (`transferFunds`)
 - [x] Lương (`/fund/salary`): mỗi thành viên 1 **thẻ**, **chỉ gồm [ngày nhận lương] và [chuyển vào quỹ]** (không nhập lương thực lãnh ở đây).
@@ -330,7 +334,12 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
   Ô **Ghi chú nhập trực tiếp**, **rời ô là lưu** (`saveMenuNote`: `setDoc` merge đúng ô của đúng ngày → không đè ngày khác).
   **2 FAB**: [bát `dish`] → **Món ăn** (`/baby/foods/dishes`, `DishesPage`): các món đã từng ăn (mới nhất trước), chạm thẻ xem **nguyên liệu của lần ăn mới nhất** + ngày ăn cuối + số ngày;
   [cà rốt `ingredient`] → **Nguyên liệu** (`/baby/foods/ingredients`, `IngredientsPage`): chạm thẻ xem **dùng trong các món nào**, **dùng chung với nguyên liệu nào**, ngày chế biến cuối.
-  2 danh sách KHÔNG lưu riêng mà tính từ thực đơn mọi tháng của con (`useAllMenus` + `menuHistory` trong `data/menu.ts`; "mới nhất" ưu tiên ngày đã qua, ngày tương lai chỉ dùng khi chưa từng ăn), cũng là nguồn gợi ý.
+  2 danh sách tính từ thực đơn mọi tháng của con (`useAllMenus` + `menuHistory` trong `data/menu.ts`; "mới nhất" ưu tiên ngày đã qua, ngày tương lai chỉ dùng khi chưa từng ăn) **+ danh sách MÓN CÓ SẴN của gia đình** (`useDishLibrary`, không gắn ngày; món chưa ăn ngày nào hiện "Chưa ăn lần nào", xếp cuối; đã ăn thì lấy theo lần ăn thật), cũng là nguồn gợi ý.
+  Món có sẵn hiện chỉ nhập bằng script (30/11/2026 đã nhập 60 món "Thịt bò / gà / heo / Trứng + …" cho nhà Nhím), app chưa có màn hình sửa danh sách này.
+  **Chọn ngày → tạo ghi chú nguyên liệu**: **chạm ô Ngày để chọn / bỏ chọn** (nhiều ngày, cả các tháng khác; hàng đã chọn nền xanh + ✓, dòng phụ "Đã chọn n ngày"), có chọn thì thêm FAB [X] bỏ chọn hết.
+  **FAB tờ ghi chú (`note`)** gom MỌI nguyên liệu của các món trong các ngày đã chọn (không trùng, dùng ở nhiều ngày hơn đứng trước, cùng số theo ABC; `ingredientsOf`)
+  rồi mở **Tạo ghi chú** của app Ghi chú (`/note/sent/new`) **điền sẵn** tên "Nguyên liệu ăn dặm 27/11, 28/11" + mỗi nguyên liệu 1 thẻ (router state `prefill: { name, texts }`, `NoteFormPage` đọc khi tạo mới; coi như chưa lưu).
+  Vd 27/11 "Su su + khoai tây", 28/11 "Su su + cà rốt" → Su su, Cà rốt, Khoai tây. Món chưa có nguyên liệu (vd "Cháo bí đỏ") không góp gì.
   **Kéo 2 tay cầm ở đường phân cách trên hàng tiêu đề để đổi độ rộng cột**: độ rộng là tỉ lệ bề ngang bảng (tổng 100%, không tràn màn hình), 1 cột rộng ra thì cột bên cạnh hẹp lại,
   mỗi cột có bề rộng tối thiểu (`MIN_COLS`); lưu ở localStorage `baby-menu-cols`. Hàng tiêu đề dính, chỉ bảng cuộn dọc.
   Dữ liệu cũ `babyFoods` (danh sách thực phẩm đã thử) **vẫn giữ** và vẫn dùng cho chọn món ở bữa ăn dặm trên Time line; form `/baby/foods/new|:id` (`FoodFormPage`) còn route nhưng không còn chỗ mở.
@@ -348,6 +357,7 @@ Dữ liệu Firestore (xem `src/pages/baby/data/api.ts`), thuộc gia đình đa
   dữ liệu cũ (`vaccines` là mảng tên, hoặc 1 chuỗi `vaccine`) đọc thành mũi chỉ có tên vaccine, sửa lại thì lưu dạng mới)
 - `families/{familyId}/babyMenus/{childId}_{YYYY-MM}`: thực đơn ăn dặm 1 tháng của 1 con (`childId` ("none" khi chưa có con), `month`, `days` = map số ngày "1"…"31" → `{ dishes: [{ name, ingredients: string[] }], note }`, `updatedAt`, `updatedByName`;
   dữ liệu cũ lưu chuỗi `menu` (mỗi dòng 1 món, "A + B" = nguyên liệu) vẫn đọc được bằng `parseMenuText`, đã chuyển hết sang `dishes` ngày 30/11/2026)
+- `families/{familyId}/babyDishLib/all`: món ăn có sẵn của cả gia đình, không gắn ngày (`dishes` = `[{ name, ingredients }]`, `updatedAt`, `updatedByName`)
 - `families/{familyId}/babyFoods/{id}`: thực phẩm đã thử (`childId`, `name`, `group`, `allergen`, `firstTried` "YYYY-MM-DD" hoặc null, `status` trying / ok / reaction, `reaction`, `createdByName`)
 - `families/{familyId}/babyEntries/{entryId}`: hoạt động (`childId` = của con nào, `meal` = chi tiết bữa ăn dặm `{ foods: string[], amount, texture, rating }` hoặc null, `cardId`, `start`, `minutes`, `end`, `createdByName`; chưa hoàn thành thì `minutes` / `end` = null) + lưu sẵn `name` / `icon` / `color` của thẻ
   để sửa / xoá thẻ không làm mất lịch sử

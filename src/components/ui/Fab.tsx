@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { ImagePicker } from './ImagePicker'
 import { Skeleton } from './Skeleton'
 
 // Nút nổi (Floating Action Button): tròn, góc phải dưới, chỉ có icon nét trắng đơn giản (quy ước trong CLAUDE.md).
@@ -21,7 +22,7 @@ const FAB_SIZE = 'h-14 w-14'
 export const FAB_SPACE = 'pb-20'
 
 // Icon nét trắng theo chức năng
-export type FabIcon = 'add' | 'delete' | 'save' | 'edit' | 'cancel' | 'logout' | 'locate' | 'bell' | 'send' | 'copy' | 'undo' | 'redo' | 'filter' | 'upload' | 'water' | 'harvest' | 'coin' | 'menu' | 'help' | 'clock' | 'skip' | 'report' | 'calendar' | 'dish' | 'ingredient' | 'settings'
+export type FabIcon = 'add' | 'delete' | 'save' | 'edit' | 'cancel' | 'logout' | 'locate' | 'bell' | 'send' | 'copy' | 'undo' | 'redo' | 'filter' | 'upload' | 'water' | 'harvest' | 'coin' | 'menu' | 'help' | 'clock' | 'skip' | 'report' | 'calendar' | 'dish' | 'ingredient' | 'settings' | 'note' | 'scan'
 
 const ICON_PATHS: Record<FabIcon, string[]> = {
   add: ['M12 5v14', 'M5 12h14'],
@@ -60,10 +61,15 @@ const ICON_PATHS: Record<FabIcon, string[]> = {
   // Tờ lịch: khung + 2 khoen + vạch ngang + các ô ngày
   calendar: ['M4.5 6.5h15v13.5h-15z', 'M8 4v4', 'M16 4v4', 'M4.5 10.5h15', 'M8.5 14h.01', 'M12 14h.01', 'M15.5 14h.01', 'M8.5 17h.01', 'M12 17h.01'],
   // Tờ giấy có các dòng kẻ (báo cáo / ghi chú)
+  // Khung quét (4 góc) + 3 dòng chữ: đọc ảnh
+  scan: ['M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8', 'M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8', 'M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16', 'M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16', 'M8 9h8', 'M8 12h8', 'M8 15h5'],
+  // Tờ ghi chú gấp góc + 3 dòng: tạo ghi chú
+  note: ['M5 3.5h10.5L19 7v13.5H5z', 'M15.5 3.5V7H19', 'M8.5 11h7', 'M8.5 14.5h7', 'M8.5 18h4'],
   // Bánh răng: cài đặt (8 răng quanh vòng tròn + lỗ giữa)
   settings: [
     'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
-    'M10.3 3.5h3.4l.5 2.4 1.6.9 2.3-.8 1.7 2.9-1.8 1.6v1.9l1.8 1.6-1.7 2.9-2.3-.8-1.6.9-.5 2.4h-3.4l-.5-2.4-1.6-.9-2.3.8-1.7-2.9 1.8-1.6v-1.9L4.2 8.9l1.7-2.9 2.3.8 1.6-.9z',
+    // 8 răng đối xứng quanh đúng tâm (12, 12), cùng tâm với lỗ giữa
+    'M9.93 5.31 L10.21 3.18 L13.79 3.18 L14.07 5.31 L15.27 5.81 L16.97 4.50 L19.50 7.03 L18.19 8.73 L18.69 9.93 L20.82 10.21 L20.82 13.79 L18.69 14.07 L18.19 15.27 L19.50 16.97 L16.97 19.50 L15.27 18.19 L14.07 18.69 L13.79 20.82 L10.21 20.82 L9.93 18.69 L8.73 18.19 L7.03 19.50 L4.50 16.97 L5.81 15.27 L5.31 14.07 L3.18 13.79 L3.18 10.21 L5.31 9.93 L5.81 8.73 L4.50 7.03 L7.03 4.50 L8.73 5.81z',
   ],
   // Bát có hơi nóng: danh sách món ăn
   dish: ['M3.5 12h17a8.5 8.5 0 0 1-17 0z', 'M8 21h8', 'M9 8.5c0-1.2 1-1.3 1-2.5s-1-1.3-1-2.5', 'M14 8.5c0-1.2 1-1.3 1-2.5s-1-1.3-1-2.5'],
@@ -131,6 +137,25 @@ export function Fab({ icon, label, variant = 'primary', loading, dirty, disabled
       {loading ? <span className="h-6 w-6 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <LineIcon icon={icon} />}
       {dirty && !loading && <span className={DIRTY_DOT} />}
     </button>
+  )
+}
+
+// FAB chọn / chụp ảnh: ô chọn tệp gốc trong suốt phủ lên nút (ImagePicker, quy ước mục 19), không gọi input.click()
+export function FabImage({ icon, label, variant = 'primary', loading, onFile }: { icon: FabIcon; label: string; variant?: Variant; loading?: boolean; onFile: (file: File) => void }) {
+  return (
+    <ImagePicker
+      round
+      label={label}
+      disabled={loading}
+      className={`${BASE} ${VARIANTS[variant]} ${loading ? 'opacity-60' : ''}`}
+      onChange={(e) => {
+        const file = e.target.files?.[0]
+        e.target.value = ''
+        if (file) onFile(file)
+      }}
+    >
+      {loading ? <span className="h-6 w-6 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <LineIcon icon={icon} />}
+    </ImagePicker>
   )
 }
 

@@ -18,6 +18,7 @@ import {
   suggestNames,
   uniqueNames,
   useAllMenus,
+  useDishLibrary,
   useMonthMenu,
   type Dish,
   type DishInfo,
@@ -64,9 +65,10 @@ export function MenuDayPage() {
   const childId = child?.id ?? null
   const days = useMonthMenu(actor.uid, childId, parsed?.month ?? '0000-00')
   const all = useAllMenus(actor.uid, childId)
+  const library = useDishLibrary(actor.uid)
   if (!parsed) return <Navigate to="/baby/foods" replace />
-  if (loading || !days || !all) return <MenuDayPageSkeleton />
-  const history = menuHistory(all)
+  if (loading || !days || !all || !library) return <MenuDayPageSkeleton />
+  const history = menuHistory(all, library)
   return (
     <MenuDayForm
       key={`${childId}-${date}`}
@@ -316,7 +318,7 @@ function DishCard({
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{d.name}</span>
                 <span className="block truncate text-xs leading-4 text-white/55">
-                  {d.ingredients.length ? d.ingredients.join(', ') : 'Chưa có nguyên liệu'} · {dateLabel(d.lastDate)}
+                  {d.ingredients.length ? d.ingredients.join(', ') : 'Chưa có nguyên liệu'} · {d.lastDate ? dateLabel(d.lastDate) : 'chưa ăn'}
                 </span>
               </span>
             </button>

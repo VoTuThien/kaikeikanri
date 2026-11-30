@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
 import { PageShell, ScrollArea } from '../../components/PageShell'
 import { Alert } from '../../components/ui/Alert'
@@ -26,6 +26,7 @@ import { useChanged, useUnsavedChanges } from '../../components/UnsavedGuard'
 // Thanh tiêu đề có avatar người nhận (MemberPicker, chạm để đổi người nhận — cả khi sửa: lưu thì ghi chú chuyển sang người mới, đứng cuối danh sách của họ);
 // Sửa: FAB [upload] gộp các nội dung CHƯA XONG của các ghi chú khác (cùng người nhận) vào cuối ghi chú này (popup chọn nhiều, [Đóng] / [Chuyển]).
 // ngay dưới thanh tiêu đề là "Gửi cho: …"; danh sách các thẻ nội dung tách rời (kéo ≡ / sửa số để đổi thứ tự, trượt trái để xoá, đang gõ thì gợi ý từ Thẻ ghi chú).
+// Tạo mới có thể được ĐIỀN SẴN từ màn hình khác qua router state `prefill: { name, texts }` (vd Thực đơn ăn dặm: nguyên liệu các ngày đã chọn); khi đó coi như đang có thay đổi chưa lưu.
 // Lưu xong quay về danh sách ghi chú; thẻ có nội dung mới được lưu vào Thẻ ghi chú để gợi ý lần sau. Sửa thì thẻ cũ giữ trạng thái đã xong.
 
 // Ô số thứ tự + tên ghi chú: cùng kiểu với 1 hàng thẻ (ô số hẹp bên trái, ô nhập rộng bên phải)
@@ -99,6 +100,9 @@ function NoteForm({
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const isNew = !note
+  // Điền sẵn từ màn hình khác (chỉ khi tạo mới, không phải tạo từ ghi chú khác)
+  const location = useLocation()
+  const prefill = isNew && !source ? ((location.state as { prefill?: { name?: string; texts?: string[] } } | null)?.prefill ?? null) : null
   // Người nhận lúc mở: sửa thì theo ghi chú; tạo mới thì theo người đang chọn ở danh sách (?to=), không có thì chính mình
   // Mặc định là "Cả gia đình" (ghi chú chung)
   const allMembers = [ALL_MEMBER, ...members]
@@ -112,11 +116,12 @@ function NoteForm({
   // Ghi chú đang sửa được chuyển sang người nhận khác
   const changedTo = !!note && toUid !== note.toUid
 
-  const [name, setName] = useState(note?.name ?? '')
+  const [name, setName] = useState(note?.name ?? prefill?.name ?? '')
   // Số thứ tự người dùng đã sửa; null = mặc định (tạo mới: đứng cuối; sửa: giữ số hiện tại)
   const [position, setPosition] = useState<number | null>(null)
   // Sửa: các thẻ của ghi chú; tạo từ ghi chú khác: các thẻ chưa xong của ghi chú đó (key = id thẻ cũ, lúc lưu sẽ chuyển sang)
   const [rows, setRows] = useState<EditRow[]>(() => {
+    if (prefill?.texts?.length) return prefill.texts.map((text) => ({ key: newKey(), text }))
     const initial = note ? note.items : (source?.items.filter((i) => !i.done) ?? [])
     return initial.length > 0 ? initial.map((i) => ({ key: i.id, text: i.text })) : emptyRows()
   })
@@ -124,7 +129,7 @@ function NoteForm({
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   // Có thay đổi chưa lưu: chấm đỏ trên nút lưu, rời màn hình thì hỏi lại (UnsavedGuard); Lưu ở hộp thoại = bấm nút lưu
-  const dirty = useChanged({ name, position, toUid, rows: rows.map((r) => [r.key, r.text]) })
+  const dirty = useChanged({ name, position, toUid, rows: rows.map((r) => [r.key, r.text]) }) || !!prefill
   const leave = useUnsavedChanges(dirty && !saving, () => void save())
 
   // Các ghi chú hiện có của người nhận đang chọn: tạo mới / chuyển sang người khác thì tổng số tính cả ghi chú này (mặc định đứng cuối)

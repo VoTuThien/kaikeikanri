@@ -157,7 +157,9 @@ function newer(a: string, b: string, now: string) {
   return pa ? a > b : a < b
 }
 
-export function menuHistory(all: Record<string, MonthMenu>) {
+// `library` = danh sách món có sẵn (chưa gắn ngày, `useDishLibrary`): món chưa ăn ngày nào vẫn có trong danh sách / gợi ý,
+// lastDate = "" (hiện "Chưa ăn lần nào"), times = 0; đã ăn thì lấy theo lần ăn mới nhất như thường.
+export function menuHistory(all: Record<string, MonthMenu>, library: Dish[] = []) {
   const now = today()
   const entries: { date: string; dish: Dish }[] = []
   for (const [month, days] of Object.entries(all))
@@ -168,6 +170,25 @@ export function menuHistory(all: Record<string, MonthMenu>) {
 
   const dishes = new Map<string, DishInfo>()
   const ings = new Map<string, IngredientInfo & { dishSet: Map<string, string>; withCount: Map<string, { name: string; n: number }> }>()
+  // Món có sẵn: ghi trước (coi như cũ nhất, không tính lần ăn) để món đã ăn ghi đè lên
+  const eaten = new Set(entries.map((e) => nameKey(e.dish.name)))
+  for (const dish of library) {
+    const k = nameKey(dish.name)
+    if (!k || dishes.has(k) || eaten.has(k)) continue // đã ăn thì lấy theo lần ăn thật
+    dishes.set(k, { key: k, name: dish.name, ingredients: dish.ingredients, lastDate: '', times: 0 })
+    for (const ing of dish.ingredients) {
+      const ik = nameKey(ing)
+      const cur = ings.get(ik) ?? { key: ik, name: ing, lastDate: '', times: 0, dishes: [], withOthers: [], dishSet: new Map(), withCount: new Map() }
+      cur.dishSet.set(k, dish.name)
+      for (const other of dish.ingredients) {
+        const ok = nameKey(other)
+        if (ok === ik) continue
+        const w = cur.withCount.get(ok)
+        cur.withCount.set(ok, { name: other, n: (w?.n ?? 0) + 1 })
+      }
+      ings.set(ik, cur)
+    }
+  }
   for (const { date, dish } of entries) {
     const k = nameKey(dish.name)
     const prev = dishes.get(k)
@@ -212,3 +233,15 @@ export function suggestNames<T extends { name: string }>(list: T[], text: string
 
 // "2026-11-30" -> "30/11/2026"
 export const dateLabel = (iso: string) => iso.split('-').reverse().join('/')
+
+// ---- Danh sách món có sẵn (không gắn ngày) của cả gia đình ----
+//   families/{familyId}/babyDishLib/all { dishes: [{ name, ingredients }], updatedAt }
+// Dùng cho danh sách Món ăn / Nguyên liệu và gợi ý khi nhập (vd danh sách món mẫu người dùng đưa, nhập bằng script).
+export function useDishLibrary(uid: string): Dish[] | null {
+  return useLiveQuery<Dish[]>(uid ? familyKey('babyDishLib') : null, (on) =>
+    onSnapshot(doc(familyCol('babyDishLib'), 'all'), (snap) => {
+      const list = snap.data()?.dishes
+      on(Array.isArray(list) ? list.map(toDish).filter((x): x is Dish => !!x) : [], snap.metadata.fromCache)
+    }),
+  )
+}

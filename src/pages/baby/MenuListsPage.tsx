@@ -6,7 +6,7 @@ import { LIST_CARD, LIST_CARDS_GAP, LIST_CARDS_SCROLL } from '../../components/u
 import { Skeleton } from '../../components/ui/Skeleton'
 import { ChildPicker, ChildPickerSkeleton } from './components'
 import { useBaby } from './data/BabyContext'
-import { dateLabel, menuHistory, useAllMenus } from './data/menu'
+import { dateLabel, menuHistory, useAllMenus, useDishLibrary } from './data/menu'
 
 // 2 màn hình danh sách mở từ FAB ở Thực đơn ăn dặm, của CON ĐANG CHỌN (tính từ thực đơn mọi tháng, `menuHistory`; mới dùng gần nhất trước):
 // - Món ăn (/baby/foods/dishes): mỗi món 1 thẻ (tên, lần ăn cuối, số ngày đã ăn); chạm thẻ để xem NGUYÊN LIỆU CỦA LẦN ĂN MỚI NHẤT.
@@ -49,7 +49,8 @@ function FoldCard({ title, meta, open, onToggle, children }: { title: string; me
 function useHistory() {
   const { loading, child, actor } = useBaby()
   const all = useAllMenus(actor.uid, child?.id ?? null)
-  return { child, history: loading || !all ? null : menuHistory(all) }
+  const library = useDishLibrary(actor.uid)
+  return { child, history: loading || !all || !library ? null : menuHistory(all, library) }
 }
 
 function Empty({ text }: { text: string }) {
@@ -63,18 +64,18 @@ export function DishesPage() {
   const list = history.dishes
   return (
     <PageShell>
-      <AppHeader title="Món ăn" subtitle={`${list.length} món đã từng ăn`} backTo="/baby/foods" right={child ? <ChildPicker /> : undefined} />
+      <AppHeader title="Món ăn" subtitle={`${list.length} món · ${list.filter((d) => d.times > 0).length} món đã ăn`} backTo="/baby/foods" right={child ? <ChildPicker /> : undefined} />
       <ScrollArea className={`${LIST_CARDS_SCROLL} ${LIST_CARDS_GAP}`}>
         {list.length === 0 && <Empty text="Chưa có món nào. Chạm ô Thực đơn của 1 ngày để nhập món ăn." />}
         {list.map((d) => (
           <FoldCard
             key={d.key}
             title={d.name}
-            meta={`Ăn lần cuối ${dateLabel(d.lastDate)} · ${d.times} ngày`}
+            meta={d.lastDate ? `Ăn lần cuối ${dateLabel(d.lastDate)} · ${d.times} ngày` : 'Chưa ăn lần nào'}
             open={open === d.key}
             onToggle={() => setOpen((k) => (k === d.key ? null : d.key))}
           >
-            <p className="text-xs leading-4 text-white/60">Nguyên liệu lần ăn mới nhất ({dateLabel(d.lastDate)})</p>
+            <p className="text-xs leading-4 text-white/60">{d.lastDate ? `Nguyên liệu lần ăn mới nhất (${dateLabel(d.lastDate)})` : 'Nguyên liệu (món có sẵn, chưa ăn lần nào)'}</p>
             <Chips items={d.ingredients} empty="Chưa nhập nguyên liệu" />
           </FoldCard>
         ))}
@@ -90,14 +91,14 @@ export function IngredientsPage() {
   const list = history.ingredients
   return (
     <PageShell>
-      <AppHeader title="Nguyên liệu" subtitle={`${list.length} nguyên liệu đã từng dùng`} backTo="/baby/foods" right={child ? <ChildPicker /> : undefined} />
+      <AppHeader title="Nguyên liệu" subtitle={`${list.length} nguyên liệu · ${list.filter((i) => i.times > 0).length} đã chế biến`} backTo="/baby/foods" right={child ? <ChildPicker /> : undefined} />
       <ScrollArea className={`${LIST_CARDS_SCROLL} ${LIST_CARDS_GAP}`}>
         {list.length === 0 && <Empty text="Chưa có nguyên liệu nào. Nhập nguyên liệu cho các món ở màn hình Thực đơn của 1 ngày." />}
         {list.map((ing) => (
           <FoldCard
             key={ing.key}
             title={ing.name}
-            meta={`Chế biến lần cuối ${dateLabel(ing.lastDate)} · ${ing.times} lần`}
+            meta={ing.lastDate ? `Chế biến lần cuối ${dateLabel(ing.lastDate)} · ${ing.times} lần` : 'Chưa chế biến lần nào'}
             open={open === ing.key}
             onToggle={() => setOpen((k) => (k === ing.key ? null : ing.key))}
           >
