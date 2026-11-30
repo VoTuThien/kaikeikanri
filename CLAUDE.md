@@ -312,7 +312,14 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
   Bảng chuẩn ở `data/whoStandards.ts` (mốc mỗi tháng tới 24 tháng, sau đó mỗi 6 tháng, nội suy tuyến tính).
 - [x] **Thực đơn ăn dặm** (`/baby/foods`, `FoodsPage`, dữ liệu `data/menu.ts`; ô / phím tắt "Thực đơn ăn dặm" — đổi 30/11/2026, THAY HẲN giao diện danh sách Thực phẩm cũ) của **con đang chọn** (`ChildPicker`):
   thanh **‹ Tháng m/yyyy ›** chuyển tháng / năm; **bảng đúng 3 cột Ngày | Thực đơn | Ghi chú**, **mỗi ngày của tháng 1 hàng** (28 / 29 / 30 / 31 hàng; cột Ngày = số ngày + thứ, CN chữ đỏ).
-  Ô Thực đơn / Ghi chú **nhập trực tiếp** (textarea tự cao theo nội dung, không cắt chữ), **rời ô là lưu** (`saveMenuCell`: `setDoc` merge đúng ô của đúng ngày → không đè ngày khác).
+  **Ô Thực đơn chỉ hiện tên các món (mỗi món 1 dòng), CHẠM để mở màn hình Thực đơn của ngày đó** (`/baby/foods/day/YYYY-MM-DD`, `MenuDayPage`, ‹ về đúng tháng nhờ `?month=YYYY-MM` trên URL):
+  mỗi **món ăn** 1 thẻ = **tên món** + **danh sách nguyên liệu** (chỉ có tên; chip có × để bỏ, ô "Thêm nguyên liệu" + nút +, Enter để thêm); FAB [+ thêm món] [lưu] (`saveDayDishes`, thay cả danh sách món của ngày; có `useUnsavedChanges`).
+  **Gõ tên món → gợi ý các món đã từng ăn** (như gợi ý ở Tạo ghi chú: không phân biệt dấu / hoa thường, tối đa 4), chọn thì **điền luôn nguyên liệu của LẦN ĂN MỚI NHẤT** (nếu món chưa có nguyên liệu);
+  **gõ nguyên liệu → gợi ý nguyên liệu đã từng dùng** (trùng tên thì lấy đúng cách viết cũ). Món để trống tên mà có nguyên liệu thì tên = "A + B".
+  Ô **Ghi chú nhập trực tiếp**, **rời ô là lưu** (`saveMenuNote`: `setDoc` merge đúng ô của đúng ngày → không đè ngày khác).
+  **2 FAB**: [bát `dish`] → **Món ăn** (`/baby/foods/dishes`, `DishesPage`): các món đã từng ăn (mới nhất trước), chạm thẻ xem **nguyên liệu của lần ăn mới nhất** + ngày ăn cuối + số ngày;
+  [cà rốt `ingredient`] → **Nguyên liệu** (`/baby/foods/ingredients`, `IngredientsPage`): chạm thẻ xem **dùng trong các món nào**, **dùng chung với nguyên liệu nào**, ngày chế biến cuối.
+  2 danh sách KHÔNG lưu riêng mà tính từ thực đơn mọi tháng của con (`useAllMenus` + `menuHistory` trong `data/menu.ts`; "mới nhất" ưu tiên ngày đã qua, ngày tương lai chỉ dùng khi chưa từng ăn), cũng là nguồn gợi ý.
   **Kéo 2 tay cầm ở đường phân cách trên hàng tiêu đề để đổi độ rộng cột**: độ rộng là tỉ lệ bề ngang bảng (tổng 100%, không tràn màn hình), 1 cột rộng ra thì cột bên cạnh hẹp lại,
   mỗi cột có bề rộng tối thiểu (`MIN_COLS`); lưu ở localStorage `baby-menu-cols`. Hàng tiêu đề dính, chỉ bảng cuộn dọc.
   Dữ liệu cũ `babyFoods` (danh sách thực phẩm đã thử) **vẫn giữ** và vẫn dùng cho chọn món ở bữa ăn dặm trên Time line; form `/baby/foods/new|:id` (`FoodFormPage`) còn route nhưng không còn chỗ mở.
@@ -328,7 +335,8 @@ Dữ liệu Firestore (xem `src/pages/baby/data/api.ts`), thuộc gia đình đa
 - `families/{familyId}/children/{childId}`: con (`name`, `birthDate` "YYYY-MM-DD", `birthTime` "HH:MM" hoặc null, `gender` male / female, `avatar` emoji, `photo` data URL JPEG hoặc null, `nickname` chuỗi, "" = không có)
 - `families/{familyId}/growth/{id}`: thẻ phát triển (`childId`, `date` "YYYY-MM-DD", `height` cm hoặc null, `weight` kg hoặc null, `vaccines` = các mũi tiêm `{ disease, name, dose (số hoặc null), price (VND), place }`, [] = không tiêm, `createdByName`;
   dữ liệu cũ (`vaccines` là mảng tên, hoặc 1 chuỗi `vaccine`) đọc thành mũi chỉ có tên vaccine, sửa lại thì lưu dạng mới)
-- `families/{familyId}/babyMenus/{childId}_{YYYY-MM}`: thực đơn ăn dặm 1 tháng của 1 con (`childId` ("none" khi chưa có con), `month`, `days` = map số ngày "1"…"31" → `{ menu, note }`, `updatedAt`, `updatedByName`)
+- `families/{familyId}/babyMenus/{childId}_{YYYY-MM}`: thực đơn ăn dặm 1 tháng của 1 con (`childId` ("none" khi chưa có con), `month`, `days` = map số ngày "1"…"31" → `{ dishes: [{ name, ingredients: string[] }], note }`, `updatedAt`, `updatedByName`;
+  dữ liệu cũ lưu chuỗi `menu` (mỗi dòng 1 món, "A + B" = nguyên liệu) vẫn đọc được bằng `parseMenuText`, đã chuyển hết sang `dishes` ngày 30/11/2026)
 - `families/{familyId}/babyFoods/{id}`: thực phẩm đã thử (`childId`, `name`, `group`, `allergen`, `firstTried` "YYYY-MM-DD" hoặc null, `status` trying / ok / reaction, `reaction`, `createdByName`)
 - `families/{familyId}/babyEntries/{entryId}`: hoạt động (`childId` = của con nào, `meal` = chi tiết bữa ăn dặm `{ foods: string[], amount, texture, rating }` hoặc null, `cardId`, `start`, `minutes`, `end`, `createdByName`; chưa hoàn thành thì `minutes` / `end` = null) + lưu sẵn `name` / `icon` / `color` của thẻ
   để sửa / xoá thẻ không làm mất lịch sử

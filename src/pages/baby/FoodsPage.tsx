@@ -1,17 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
 import { PageShell, ScrollArea } from '../../components/PageShell'
+import { FAB_SPACE, FabGroup, FabLink, FabSkeleton } from '../../components/ui/Fab'
 import { GLASS_CLASS, GlassPanel } from '../../components/ui/GlassPanel'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { SIZE } from '../../components/ui/sizes'
 import { ChildPicker, ChildPickerSkeleton } from './components'
 import { useBaby } from './data/BabyContext'
-import { saveMenuCell, useMonthMenu, type MenuField } from './data/menu'
+import { saveMenuNote, useMonthMenu, type MenuDay } from './data/menu'
 
 // Thực đơn ăn dặm (/baby/foods, ô "Thực đơn ăn dặm" ở trang chính app Chăm con) của CON ĐANG CHỌN (chọn con trên thanh tiêu đề):
 // - Thanh ‹ Tháng m/yyyy › để chuyển tháng / năm; bảng có đúng 1 hàng cho mỗi ngày của tháng (28 / 29 / 30 / 31 hàng).
-// - Bảng 3 cột: Ngày (số ngày + thứ) | Thực đơn | Ghi chú. Ô Thực đơn / Ghi chú NHẬP TRỰC TIẾP (ô tự cao theo nội dung, xuống dòng được),
-//   RỜI Ô LÀ LƯU (`saveMenuCell`, merge từng ô của từng ngày; mỗi tháng 1 tài liệu `babyMenus/{childId}_{YYYY-MM}` nên các tháng giữ nguyên dữ liệu).
+// - Bảng 3 cột: Ngày (số ngày + thứ) | Thực đơn | Ghi chú. Ô Thực đơn hiện tên các món (mỗi món 1 dòng), CHẠM ô để mở màn hình Thực đơn của ngày đó
+//   (/baby/foods/day/YYYY-MM-DD, `MenuDayPage`: nhập các món + nguyên liệu). Ô Ghi chú NHẬP TRỰC TIẾP (ô tự cao theo nội dung, xuống dòng được),
+//   RỜI Ô LÀ LƯU (`saveMenuNote`, merge đúng ô của ngày đó; mỗi tháng 1 tài liệu `babyMenus/{childId}_{YYYY-MM}` nên các tháng giữ nguyên dữ liệu).
+// - Tháng đang xem nằm trên URL (?month=YYYY-MM) để từ màn hình Thực đơn quay lại đúng tháng.
+// - 2 FAB: [bát] danh sách Món ăn đã từng nhập (/baby/foods/dishes), [cà rốt] danh sách Nguyên liệu (/baby/foods/ingredients).
 // - Độ rộng cột: kéo 2 tay cầm ở đường phân cách trên hàng tiêu đề. Độ rộng là TỈ LỆ của bề ngang bảng (tổng luôn 100%) nên bảng không bao giờ tràn màn hình;
 //   kéo 1 đường thì 2 cột 2 bên đổi theo, mỗi cột có bề rộng tối thiểu. Lưu ở localStorage `baby-menu-cols` (giữ khi thoát / mở lại).
 // - Chỉ nội dung bảng cuộn dọc, hàng tiêu đề dính trên đầu (quy ước mục 7).
@@ -40,11 +45,22 @@ function loadCols(): number[] {
 
 const monthKey = (y: number, m: number) => `${y}-${String(m + 1).padStart(2, '0')}`
 const daysIn = (y: number, m: number) => new Date(y, m + 1, 0).getDate()
+function parseMonth(text: string | null) {
+  const m = /^(\d{4})-(\d{2})$/.exec(text ?? '')
+  if (m && +m[2] >= 1 && +m[2] <= 12) return { y: +m[1], m: +m[2] - 1 }
+  const now = new Date()
+  return { y: now.getFullYear(), m: now.getMonth() }
+}
+const EMPTY_DAY: MenuDay = { dishes: [], note: '' }
 
 export function FoodsPage() {
   const { loading, child, actor } = useBaby()
-  const now = new Date()
-  const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() })
+  const [params, setParams] = useSearchParams()
+  const ym = parseMonth(params.get('month'))
+  const setYm = (f: (v: { y: number; m: number }) => { y: number; m: number }) => {
+    const next = f(ym)
+    setParams({ month: monthKey(next.y, next.m) }, { replace: true })
+  }
   const month = monthKey(ym.y, ym.m)
   const days = useMonthMenu(actor.uid, child?.id ?? null, month)
   const [cols, setCols] = useState(loadCols)
@@ -52,7 +68,7 @@ export function FoodsPage() {
   if (loading || !days) return <FoodsPageSkeleton />
 
   const count = daysIn(ym.y, ym.m)
-  const filled = Object.entries(days).filter(([d, v]) => Number(d) <= count && (v.menu.trim() || v.note.trim())).length
+  const filled = Object.entries(days).filter(([d, v]) => Number(d) <= count && (v.dishes.length > 0 || v.note.trim())).length
   const shift = (n: number) => setYm(({ y, m }) => ({ y: y + Math.floor((m + n) / 12), m: (((m + n) % 12) + 12) % 12 }))
   const template = cols.map((c) => `${(c * 100).toFixed(3)}%`).join(' ')
 
@@ -79,19 +95,25 @@ export function FoodsPage() {
 
       <ScrollArea className={`${GLASS_CLASS} !p-0`}>
         <ColumnHeader cols={cols} template={template} onChange={setCols} />
-        <div className="divide-y divide-white/15" data-no-swipe>
+        <div className={`divide-y divide-white/15 ${FAB_SPACE}`} data-no-swipe>
           {Array.from({ length: count }, (_, i) => i + 1).map((d) => (
             <DayRow
               key={`${month}-${d}`}
               day={d}
               weekday={WEEKDAY[new Date(ym.y, ym.m, d).getDay()]}
               template={template}
-              value={days[String(d)] ?? { menu: '', note: '' }}
-              onSave={(field, text) => saveMenuCell(child?.id ?? null, month, d, field, text, actor)}
+              value={days[String(d)] ?? EMPTY_DAY}
+              href={`/baby/foods/day/${month}-${String(d).padStart(2, '0')}`}
+              onSaveNote={(text) => saveMenuNote(child?.id ?? null, month, d, text, actor)}
             />
           ))}
         </div>
       </ScrollArea>
+
+      <FabGroup>
+        <FabLink to="/baby/foods/ingredients" icon="ingredient" label="Danh sách nguyên liệu" variant="secondary" />
+        <FabLink to="/baby/foods/dishes" icon="dish" label="Danh sách món ăn" />
+      </FabGroup>
     </PageShell>
   )
 }
@@ -170,13 +192,15 @@ function DayRow({
   weekday,
   template,
   value,
-  onSave,
+  href,
+  onSaveNote,
 }: {
   day: number
   weekday: string
   template: string
-  value: { menu: string; note: string }
-  onSave: (field: MenuField, text: string) => Promise<void>
+  value: MenuDay
+  href: string
+  onSaveNote: (text: string) => Promise<void>
 }) {
   return (
     <div className="grid min-h-11" style={{ gridTemplateColumns: template }}>
@@ -184,8 +208,15 @@ function DayRow({
         <span className="text-sm leading-5 font-bold tabular-nums">{day}</span>
         <span className={`text-[10px] leading-3 ${weekday === 'CN' ? 'text-rose-200' : 'text-white/50'}`}>{weekday}</span>
       </div>
-      <Cell label={`Thực đơn ngày ${day}`} value={value.menu} template={template} onSave={(t) => onSave('menu', t)} />
-      <Cell label={`Ghi chú ngày ${day}`} value={value.note} template={template} onSave={(t) => onSave('note', t)} />
+      {/* Ô Thực đơn: chỉ xem, chạm để mở màn hình Thực đơn của ngày */}
+      <Link
+        to={href}
+        aria-label={`Thực đơn ngày ${day}: ${value.dishes.map((x) => x.name).join(', ') || 'chưa có'}`}
+        className={`${CELL_TEXT} block min-h-11 min-w-0 border-l border-white/15 px-2 py-3 break-words transition active:bg-white/15`}
+      >
+        {value.dishes.length > 0 ? value.dishes.map((x, i) => <span key={i} className="block">{x.name}</span>) : <span className="text-white/30">+</span>}
+      </Link>
+      <Cell label={`Ghi chú ngày ${day}`} value={value.note} template={template} onSave={onSaveNote} />
     </div>
   )
 }
@@ -263,6 +294,7 @@ export function FoodsPageSkeleton() {
           ))}
         </div>
       </ScrollArea>
+      <FabSkeleton count={2} />
     </PageShell>
   )
 }
