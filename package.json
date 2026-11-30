@@ -11,6 +11,7 @@
     "preview": "vite preview --host",
     "icons3d": "node scripts/fetch-icons3d.mjs",
     "send-mail": "node scripts/send-mail.mjs",
+    "zalo-find-group": "node scripts/zalo-find-group.mjs",
     "deploy": "npm run build && npx -y firebase-tools deploy --only hosting,firestore:rules && node scripts/publish-version.mjs"
   },
   "dependencies": {

@@ -14,7 +14,7 @@ import { TextField } from '../../components/ui/TextField'
 import { SIZE } from '../../components/ui/sizes'
 import type { Member } from '../family/data/api'
 import { deleteNote, reorderNotes } from './data/api'
-import { NoteProvider } from './data/NoteContext'
+import { NoteProvider, useNote } from './data/NoteContext'
 import { MAX_TEXT, noteDone, noteText, noteTitle, type Note } from './data/types'
 import { ALL_MEMBERS, ALL_MEMBERS_NAME } from '../../lib/notifications'
 import { BLOCK_3D } from '../../components/ui/style3d'
@@ -374,6 +374,7 @@ export function NoteList({
   linkTo: (note: Note) => string
   onError: (message: string) => void
 }) {
+  const { actor } = useNote()
   // Thứ tự vừa kéo thả: hiện ngay trong lúc chờ Firestore cập nhật
   const [local, setLocal] = useState<Note[] | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
@@ -411,7 +412,7 @@ export function NoteList({
   async function remove(id: string) {
     onError('')
     try {
-      await deleteNote(id, ids)
+      await deleteNote(id, ids, actor, list.find((n) => n.id === id))
       setOpenId(null)
     } catch (err) {
       console.error(err)

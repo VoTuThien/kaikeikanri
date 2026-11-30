@@ -3,6 +3,7 @@ import { familyCol } from '../../../lib/family'
 import { commit, requireDb, type Actor } from '../../../lib/firestore'
 import { formatMoney } from '../../../lib/format'
 import { noteNoticeId, notificationsCol, setNoteNotice } from '../../../lib/notifications'
+import { isSelfNote, sendBotEvents, type BotEvent, type BotNote } from '../../../lib/zaloBot'
 import { fundsCol, txCol } from '../../fund/data/api'
 import { newItemId, noteDone, sameKey, uniqueItemIds, type NoteCard, type NoteItem, type NoteSettings } from './types'
 
@@ -14,6 +15,19 @@ import { newItemId, noteDone, sameKey, uniqueItemIds, type NoteCard, type NoteIt
 export const notesCol = () => familyCol('notes')
 export const noteCardsCol = () => familyCol('noteCards')
 export const noteSettingsDoc = (uid: string) => doc(requireDb(), 'users', uid, 'settings', 'note')
+
+// Dữ liệu ghi chú cho tin báo của bot Zalo (nội dung chưa xong đứng trước)
+function botNote(id: string, d: { name?: string; toUid?: string; toName?: string; fromUid?: string; fromName?: string }, items: Pick<NoteItem, 'text' | 'done'>[]): BotNote {
+  return {
+    id,
+    name: d.name ?? '',
+    toUid: d.toUid ?? '',
+    toName: d.toName ?? '',
+    fromUid: d.fromUid ?? '',
+    fromName: d.fromName ?? '',
+    items: [...items.filter((i) => !i.done), ...items.filter((i) => i.done)].map((i) => i.text),
+  }
+}
 
 // Đánh số thứ tự 1, 2, 3... cho các thẻ `ids` theo vị trí trong danh sách thứ tự mới `order`
 function renumber(batch: WriteBatch, ids: string[], order: string[] = ids) {
@@ -58,6 +72,7 @@ export async function createNote(
   ids: string[],
   position: number,
 ) {
+  const events: BotEvent[] = [] // tin báo bot Zalo, gửi SAU khi ghi xong
   const batch = writeBatch(requireDb())
   const ref = doc(notesCol())
   const order = insertAt(ids, ref.id, position)
@@ -75,8 +90,11 @@ export async function createNote(
   })
   // Gửi cho thành viên khác (không phải tự ghi cho mình): thông báo cho người nhận
   if (to.uid !== by.uid) setNoteNotice(batch, { id: ref.id, name, toUid: to.uid, fromUid: by.uid, fromName: by.name })
+  const bn = botNote(ref.id, { name, toUid: to.uid, toName: to.name, fromUid: by.uid, fromName: by.name }, items)
+  if (!isSelfNote(bn)) events.push({ type: 'note_created', note: bn })
   addNewCards(batch, texts, cards, by)
   await commit(batch.commit())
+  sendBotEvents(events, by)
 }
 
 /**
@@ -94,8 +112,35 @@ export async function updateNote(
   position: number,
   // Đổi người nhận: `toUid` / `toName` mới, `ids` = các ghi chú của người nhận MỚI, `oldIds` = các ghi chú của người nhận cũ (đánh số lại sau khi ghi chú rời đi)
   meta: { toUid: string; toName: string; fromUid: string; fromName: string; oldIds?: string[] },
+  // Ghi chú trước khi sửa (để bot Zalo báo đã đổi gì)
+  before?: { name: string; toUid: string; toName: string; items: Pick<NoteItem, 'id' | 'text'>[] },
 ) {
+  const events: BotEvent[] = [] // tin báo bot Zalo, gửi SAU khi ghi xong
   const batch = writeBatch(requireDb())
+  if (before) {
+    const bn = botNote(id, { name, toUid: meta.toUid, toName: meta.toName, fromUid: meta.fromUid, fromName: meta.fromName }, items)
+    const was = new Map(before.items.map((i) => [i.id, i.text]))
+    const now = new Set(items.map((i) => i.id))
+    const added = items.filter((i) => !was.has(i.id)).map((i) => i.text)
+    const removed = before.items.filter((i) => !now.has(i.id)).map((i) => i.text)
+    const edited = items
+      .filter((i) => was.has(i.id) && sameKey(was.get(i.id) ?? '') !== sameKey(i.text))
+      .map((i) => ({ from: was.get(i.id) ?? '', to: i.text }))
+    const renamedFrom = sameKey(before.name) !== sameKey(name) ? before.name : undefined
+    const recipientFrom = before.toUid !== meta.toUid ? before.toName : undefined
+    const changed = added.length + removed.length + edited.length > 0 || !!renamedFrom || !!recipientFrom
+    // Báo khi ghi chú (trước hoặc sau khi sửa) không phải tự ghi cho mình
+    if (changed && !(isSelfNote(bn) && isSelfNote({ toUid: before.toUid, fromUid: meta.fromUid })))
+      events.push({
+        type: 'note_updated',
+        note: bn,
+        added,
+        removed,
+        edited,
+        ...(renamedFrom ? { renamedFrom } : {}),
+        ...(recipientFrom ? { recipientFrom } : {}),
+      })
+  }
   const moved = !!meta.oldIds
   const notice = { id, name, toUid: meta.toUid, fromUid: meta.fromUid, fromName: meta.fromName }
   if (meta.toUid !== meta.fromUid) setNoteNotice(batch, notice, noteDone({ items }))
@@ -125,6 +170,7 @@ export async function updateNote(
     by,
   )
   await commit(batch.commit())
+  sendBotEvents(events, by)
 }
 
 /**
@@ -141,10 +187,12 @@ export async function moveItemsToNewNote(
   ids: string[],
   position: number,
 ) {
+  const events: BotEvent[] = [] // tin báo bot Zalo, gửi SAU khi ghi xong
   const sourceRef = doc(notesCol(), sourceId)
   const ref = doc(notesCol())
   await commit(
     runTransaction(requireDb(), async (tx) => {
+      events.length = 0
       const snap = await tx.get(sourceRef)
       if (!snap.exists()) throw new Error('Ghi chú cũ không còn.')
       const notice = await tx.get(doc(notificationsCol(), noteNoticeId(sourceId)))
@@ -176,11 +224,14 @@ export async function moveItemsToNewNote(
         createdAt: serverTimestamp(),
       })
       if (data.toUid !== by.uid) setNoteNotice(tx, { id: ref.id, name, toUid: data.toUid, fromUid: by.uid, fromName: by.name })
+      const bn = botNote(ref.id, { name, toUid: data.toUid, toName: data.toName, fromUid: by.uid, fromName: by.name }, items)
+      if (!isSelfNote(bn)) events.push({ type: 'note_split', note: bn, sourceName: String(data.name ?? '') })
       newTexts(items.map((i) => i.text), cards).forEach((text, i) => {
         tx.set(doc(noteCardsCol()), { text, position: cards.length + i + 1, createdAt: serverTimestamp(), createdBy: by.uid })
       })
     }),
   )
+  sendBotEvents(events, by)
 }
 
 // Lưu các thẻ có nội dung mới vào Thẻ ghi chú, thêm vào cuối danh sách gợi ý
@@ -196,11 +247,13 @@ function addNewCards(batch: WriteBatch, texts: string[], cards: NoteCard[], by: 
  * Ghi chú nguồn chỉ còn các thẻ đã xong (thông báo thành "Hoàn thành"); hết sạch nội dung thì xoá luôn ghi chú + thông báo của nó.
  * `ids` = các ghi chú của người nhận theo thứ tự hiện tại (đánh số lại khi có ghi chú nguồn bị xoá). Trả về id các thẻ của ghi chú đích đã nhận nội dung.
  */
-export async function mergeIntoNote(targetId: string, sourceIds: string[], ids: string[]): Promise<string[]> {
+export async function mergeIntoNote(targetId: string, sourceIds: string[], ids: string[], by: Actor): Promise<string[]> {
+  const events: BotEvent[] = [] // tin báo bot Zalo, gửi SAU khi ghi xong
   const targetRef = doc(notesCol(), targetId)
   let moved: string[] = []
   await commit(
     runTransaction(requireDb(), async (tx) => {
+      events.length = 0
       // Firestore: đọc hết rồi mới ghi
       const target = await tx.get(targetRef)
       if (!target.exists()) throw new Error('Ghi chú này không còn.')
@@ -212,12 +265,15 @@ export async function mergeIntoNote(targetId: string, sourceIds: string[], ids: 
       const usedIds = new Set(items.map((it) => it.id))
       const byKey = new Map(items.map((it, i) => [sameKey(it.text), i]))
       const removed = new Set<string>()
+      const sourceNames: string[] = []
+      const deletedNames: string[] = []
       moved = []
       for (const snap of sources) {
         if (!snap.exists() || snap.id === targetId) continue
         const list = uniqueItemIds((snap.data().items ?? []) as NoteItem[])
         const pending = list.filter((it) => !it.done)
         if (pending.length === 0) continue
+        sourceNames.push(String(snap.data().name ?? ''))
         for (const it of pending) {
           const k = sameKey(it.text)
           const at = byKey.get(k)
@@ -243,10 +299,13 @@ export async function mergeIntoNote(targetId: string, sourceIds: string[], ids: 
           tx.delete(snap.ref)
           if (notice?.exists()) tx.delete(notice.ref)
           removed.add(snap.id)
+          deletedNames.push(String(snap.data().name ?? ''))
         }
       }
       if (moved.length === 0) throw new Error('Các ghi chú đã chọn không còn nội dung chưa xong.')
       tx.update(targetRef, { items })
+      const bn = botNote(targetId, target.data(), items)
+      if (!isSelfNote(bn)) events.push({ type: 'note_merged', note: bn, sources: sourceNames, deleted: deletedNames, count: moved.length })
       const targetNotice = noticeOf.get(targetId)
       if (targetNotice?.exists()) tx.update(targetNotice.ref, { done: false })
       // Ghi chú nguồn bị xoá: đánh số lại các ghi chú còn lại của người nhận (liên tục 1..n)
@@ -257,25 +316,31 @@ export async function mergeIntoNote(targetId: string, sourceIds: string[], ids: 
       }
     }),
   )
+  sendBotEvents(events, by)
   return moved
 }
 
 // Đánh dấu 1 thẻ trong ghi chú là đã làm xong / chưa xong (đọc lại ghi chú trong transaction để không ghi đè thẻ khác)
 export async function setItemDone(noteId: string, itemId: string, done: boolean, by: Actor) {
+  const events: BotEvent[] = [] // tin báo bot Zalo, gửi SAU khi ghi xong
   const ref = doc(notesCol(), noteId)
   await commit(
     runTransaction(requireDb(), async (tx) => {
+      events.length = 0
       const snap = await tx.get(ref)
       if (!snap.exists()) return
       const notice = await tx.get(doc(notificationsCol(), noteNoticeId(noteId)))
-      const items = uniqueItemIds((snap.data().items ?? []) as NoteItem[]).map((i) =>
-        i.id === itemId ? { ...i, done, doneByName: done ? by.name : '' } : i,
-      )
+      const old = uniqueItemIds((snap.data().items ?? []) as NoteItem[])
+      const items = old.map((i) => (i.id === itemId ? { ...i, done, doneByName: done ? by.name : '' } : i))
       tx.update(ref, { items })
+      // Vừa xong nội dung cuối cùng: bot Zalo báo ghi chú hoàn thành (chỉ 1 tin, không báo từng thẻ)
+      const bn = botNote(noteId, snap.data(), items)
+      if (!noteDone({ items: old }) && noteDone({ items }) && !isSelfNote(bn)) events.push({ type: 'note_done', note: bn })
       // Thông báo của người nhận: làm xong mọi thẻ thì thành "Hoàn thành" (bỏ đánh dấu thì lại "Chưa xong")
       if (notice.exists()) tx.update(notice.ref, { done: noteDone({ items }) })
     }),
   )
+  sendBotEvents(events, by)
 }
 
 /**
@@ -285,10 +350,12 @@ export async function setItemDone(noteId: string, itemId: string, done: boolean,
  * Thẻ có nội dung mới cũng được lưu vào Thẻ ghi chú (gợi ý). Trả về id của thẻ mới.
  */
 export async function addNoteItem(noteId: string, text: string, by: Actor, cards: NoteCard[]): Promise<string> {
+  const events: BotEvent[] = [] // tin báo bot Zalo, gửi SAU khi ghi xong
   const ref = doc(notesCol(), noteId)
   const id = newItemId()
   await commit(
     runTransaction(requireDb(), async (tx) => {
+      events.length = 0
       const snap = await tx.get(ref)
       if (!snap.exists()) throw new Error('Ghi chú không còn.')
       const notice = await tx.get(doc(notificationsCol(), noteNoticeId(noteId)))
@@ -296,12 +363,15 @@ export async function addNoteItem(noteId: string, text: string, by: Actor, cards
       if (old.some((i) => sameKey(i.text) === sameKey(text))) throw new Error('Mục này đã có trong ghi chú.')
       const items: NoteItem[] = [...old, { id, text, done: false, doneByName: '', money: [] }]
       tx.update(ref, { items })
+      const bn = botNote(noteId, snap.data(), items)
+      if (!isSelfNote(bn)) events.push({ type: 'note_item_added', note: bn, added: [text] })
       if (notice.exists()) tx.update(notice.ref, { done: noteDone({ items }) })
       newTexts([text], cards).forEach((t) => {
         tx.set(doc(noteCardsCol()), { text: t, position: cards.length + 1, createdAt: serverTimestamp(), createdBy: by.uid })
       })
     }),
   )
+  sendBotEvents(events, by)
   return id
 }
 
@@ -359,12 +429,23 @@ export async function addItemMoney(
 
 // ids: id các ghi chú của người nhận theo thứ tự hiện tại (đánh số lại sau khi xoá).
 // Xoá luôn thông báo của ghi chú (nếu có), vì ghi chú không còn để mở xem.
-export async function deleteNote(noteId: string, ids: string[]) {
+export async function deleteNote(
+  noteId: string,
+  ids: string[],
+  by: Actor,
+  note?: { name: string; toUid: string; toName: string; fromUid: string; fromName: string; items: Pick<NoteItem, 'text' | 'done'>[] },
+) {
+  const events: BotEvent[] = [] // tin báo bot Zalo, gửi SAU khi ghi xong
   const batch = writeBatch(requireDb())
+  if (note) {
+    const bn = botNote(noteId, note, note.items)
+    if (!isSelfNote(bn)) events.push({ type: 'note_deleted', note: bn })
+  }
   batch.delete(doc(notesCol(), noteId))
   batch.delete(doc(notificationsCol(), noteNoticeId(noteId)))
   renumberNotes(batch, ids.filter((x) => x !== noteId))
   await commit(batch.commit())
+  sendBotEvents(events, by)
 }
 
 // ---- Thẻ ghi chú ----

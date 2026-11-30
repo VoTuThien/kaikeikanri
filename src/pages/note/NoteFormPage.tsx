@@ -190,6 +190,7 @@ function NoteForm({
         note.id,
         ids,
         oldSiblings.map((n) => n.id),
+        actor,
       )
       waiting.current = { items: note.items, message: `Đã chuyển ${moved.length} nội dung chưa xong từ ${ids.length} ghi chú vào ghi chú này.` }
       setMergeOpen(false)
@@ -242,7 +243,7 @@ function NoteForm({
           fromUid: note.fromUid,
           fromName: note.fromName,
           oldIds: changedTo ? oldSiblings?.map((n) => n.id) : undefined,
-        })
+        }, { name: note.name, toUid: note.toUid, toName: note.toName, items: note.items })
       } else if (source) {
         await moveItemsToNewNote(source.id, title, kept, actor, cards, ids, pos)
       } else {

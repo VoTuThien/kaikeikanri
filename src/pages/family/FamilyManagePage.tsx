@@ -5,7 +5,7 @@ import { Avatar } from "../../components/Avatar";
 import { PageShell, ScrollArea } from "../../components/PageShell";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
-import { FAB_SPACE, Fab, FabGroup, FabSkeleton } from "../../components/ui/Fab";
+import { FAB_SPACE, Fab, FabGroup, FabLink, FabSkeleton } from "../../components/ui/Fab";
 import { GLASS_CLASS, GlassPanel } from "../../components/ui/GlassPanel";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { TextField, TextFieldSkeleton } from "../../components/ui/TextField";
@@ -248,6 +248,8 @@ function FamilyManage({
 
       {isOwner ? (
         <FabGroup>
+          {/* Bot Zalo báo tin ghi chú vào nhóm Zalo của gia đình (chỉ chủ gia đình) */}
+          <FabLink to="/family/zalo-bot" icon="send" label="Bot Zalo" variant="secondary" />
           <Fab
             type="submit"
             form={FORM_ID}

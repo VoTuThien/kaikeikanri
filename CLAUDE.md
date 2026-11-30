@@ -79,6 +79,17 @@ Chỉ thành viên trong cùng gia đình mới xem / sửa được; Security R
   **Chủ gia đình không rời được gia đình mình tạo** (Rules cũng chặn).
   **Chạm 1 thành viên** trong danh sách (mọi người, kể cả không phải chủ gia đình) → mở **`/profile/:uid`: màn hình Thông tin cá nhân ở chế độ CHỈ XEM**
   (tiêu đề "Thông tin thành viên", ô nhập khoá `readOnly`, `Segmented disabled`, không chọn ảnh, không có FAB lưu; ‹ quay lại Quản lý gia đình). Chạm chính mình thì mở `/profile` (sửa được).
+- **Bot Zalo báo tin ghi chú vào nhóm Zalo của gia đình** (`/family/zalo-bot`, `ZaloBotPage`, mở bằng FAB máy bay giấy ở Quản lý gia đình; **CHỈ chủ gia đình**):
+  ô **Token bot** + **ID nhóm Zalo** (kiểu mật khẩu; đã lưu thì chỉ hiện `********`, KHÔNG BAO GIỜ điền lại giá trị đã lưu; nhập mới để đổi, để trống là giữ nguyên),
+  "Gửi tin báo ghi chú" (bật / tắt), **"Ẩn nội dung ghi chú gửi riêng"** (tin chỉ còn tên + số nội dung; ghi chú chung vẫn ghi rõ), nút "Gửi tin thử".
+  **KHÔNG có máy chủ / Cloud Functions (người dùng chọn, không nâng gói Blaze): tin gửi THẲNG TỪ ĐIỆN THOẠI** của người thao tác (`src/lib/zaloBot.ts`):
+  cấu hình ở `families/{familyId}/botConfig/zalo` (Rules: thành viên đọc được — máy ai thao tác thì máy đó cần token để gửi —, chỉ chủ gia đình ghi; token chỉ được giấu trên giao diện).
+  **API Zalo Bot không có header CORS** → app gửi `fetch` `mode: 'no-cors'` (form-urlencoded) kiểu "gửi rồi thôi": **không biết thành công hay lỗi**, không kiểm tra được token;
+  mất mạng thì tin bị mất. **ID nhóm lấy bằng script trên máy tính `npm run zalo-find-group`** (`scripts/zalo-find-group.mjs`: dán token → nhắn @bot trong nhóm → script in ID).
+  Các hàm ghi chú (`src/pages/note/data/api.ts`) gom sự kiện `BotEvent` trong lúc ghi (transaction chạy lại thì xoá làm lại), ghi xong mới `sendBotEvents` (không chờ, lỗi thì bỏ qua); soạn tin ở `compose` (cắt ở 2000 ký tự).
+  **Báo khi**: tạo ghi chú, **lưu ở form Sửa** (đổi tên / người nhận / thêm / bỏ / sửa nội dung), người nhận **thêm nội dung** ở Xem ghi chú, **ghi chú hoàn thành** (thẻ cuối cùng được đánh dấu xong, 1 tin),
+  **xoá**, tạo ghi chú mới từ nội dung chưa xong, **gộp** (1 tin "chuyển n nội dung…", ghi chú nguồn hết nội dung thì ghi "đã được xoá"). **Không báo**: tick từng thẻ, nạp / rút, đổi thứ tự,
+  **ghi chú tự ghi cho mình**. Thêm thao tác ghi chú mới cần báo thì thêm loại vào `BotEvent` + `compose`.
 - Code: `src/contexts/FamilyContext.tsx` (danh sách gia đình, gia đình đang chọn, yêu cầu realtime), `src/pages/family/`,
   `src/lib/family.ts` (`familyCol(name)` = collection của gia đình đang chọn). Layout của mỗi app con dùng `useAppScope()`:
   chưa chọn gia đình thì về màn hình chính; Provider của app con tạo lại khi đổi gia đình.
