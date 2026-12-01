@@ -331,11 +331,19 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
   mỗi **món ăn** 1 thẻ = **tên món** + **danh sách nguyên liệu** (chỉ có tên; chip có × để bỏ, ô "Thêm nguyên liệu" + nút +, Enter để thêm); FAB [+ thêm món] [lưu] (`saveDayDishes`, thay cả danh sách món của ngày; có `useUnsavedChanges`).
   **Gõ tên món → gợi ý các món đã từng ăn** (như gợi ý ở Tạo ghi chú: không phân biệt dấu / hoa thường, tối đa 4), chọn thì **điền luôn nguyên liệu của LẦN ĂN MỚI NHẤT** (nếu món chưa có nguyên liệu);
   **gõ nguyên liệu → gợi ý nguyên liệu đã từng dùng** (trùng tên thì lấy đúng cách viết cũ). Món để trống tên mà có nguyên liệu thì tên = "A + B". **Tên món dạng "Cà rốt + bí đỏ" thì rời ô tên (và khi lưu) TỰ THÊM nguyên liệu Cà rốt, Bí đỏ** (không trùng cái đã có).
+  **Gõ xong tên món rồi bấm Enter / nút xong của bàn phím, hoặc chọn 1 gợi ý = xác nhận món** (`confirmDish`): tự có 1 thẻ món TRỐNG ngay sau (đã có thẻ trống ngay sau thì dùng thẻ đó)
+  và con trỏ nhảy xuống để gõ món tiếp; tên đang trống thì Enter không tạo gì; FAB [+] vẫn thêm thẻ như cũ. Focus đổi ngay trong lúc xử lý phím / chạm (`flushSync`) để iOS giữ bàn phím.
+  **Lưu ngày thì món MỚI THÊM vào ngày đó mà chưa có trong kho món ăn được thêm vào kho** (`saveDayDishes(..., lib, added)`, cùng batch); **bỏ món khỏi 1 ngày KHÔNG xoá món khỏi kho**.
   Ô **Ghi chú nhập trực tiếp**, **rời ô là lưu** (`saveMenuNote`: `setDoc` merge đúng ô của đúng ngày → không đè ngày khác).
-  **2 FAB**: [bát `dish`] → **Món ăn** (`/baby/foods/dishes`, `DishesPage`): các món đã từng ăn (mới nhất trước), chạm thẻ xem **nguyên liệu của lần ăn mới nhất** + ngày ăn cuối + số ngày;
+  **2 FAB**: [bát `dish`] → **Món ăn = KHO MÓN ĂN** (`/baby/foods/dishes`, `DishesPage`): ô tìm kiếm (theo tên / nguyên liệu, không phân biệt dấu), các món (mới ăn gần nhất trước), chạm thẻ xem nguyên liệu + ngày ăn cuối + số ngày
+  và 2 nút **[Sửa] [Xoá]** (xoá hỏi lại bằng `ConfirmDialog` — `src/components/ui/ConfirmDialog.tsx`); FAB [+] thêm món. **Thêm / Sửa món** (`/baby/foods/dishes/new`, `/baby/foods/dishes/edit?name=…`, `DishFormPage`):
+  dùng chung thẻ `DishCard` của Thực đơn 1 ngày (gợi ý tên = món đã có trong kho, chọn thì mở món đó để sửa — không tạo trùng; gợi ý nguyên liệu; "A + B" tự thêm nguyên liệu), FAB [X huỷ] ([xoá]) [lưu], trùng tên món khác thì báo lỗi.
+  Ghi bằng `saveDishLib` (ghi cả kho + bật `managed`; **đổi tên món thì đổi luôn tên đó trong mọi thực đơn đã lập của cả gia đình**, sửa nguyên liệu / xoá món KHÔNG đụng thực đơn đã lập).
+  **Kho chưa `managed`** (chưa thêm / sửa / xoá lần nào) thì danh sách = món có sẵn + món đã từng ăn (nguyên liệu lần ăn mới nhất); lần thêm / sửa / xoá đầu tiên ghi cả danh sách đó vào kho;
+  **đã `managed` thì danh sách món + gợi ý = ĐÚNG các món trong kho** (tên + nguyên liệu theo kho, số ngày ăn vẫn tính từ thực đơn);
   [cà rốt `ingredient`] → **Nguyên liệu** (`/baby/foods/ingredients`, `IngredientsPage`): chạm thẻ xem **dùng trong các món nào**, **dùng chung với nguyên liệu nào**, ngày chế biến cuối.
   2 danh sách tính từ thực đơn mọi tháng của con (`useAllMenus` + `menuHistory` trong `data/menu.ts`; "mới nhất" ưu tiên ngày đã qua, ngày tương lai chỉ dùng khi chưa từng ăn) **+ danh sách MÓN CÓ SẴN của gia đình** (`useDishLibrary`, không gắn ngày; món chưa ăn ngày nào hiện "Chưa ăn lần nào", xếp cuối; đã ăn thì lấy theo lần ăn thật), cũng là nguồn gợi ý.
-  Món có sẵn hiện chỉ nhập bằng script (30/11/2026 đã nhập 60 món "Thịt bò / gà / heo / Trứng + …" cho nhà Nhím), app chưa có màn hình sửa danh sách này.
+  30/11/2026 đã nhập bằng script 60 món "Thịt bò / gà / heo / Trứng + …" cho nhà Nhím; từ 1/12/2026 thêm / sửa / xoá trong app (màn hình Món ăn).
   **Chọn ngày → tạo ghi chú nguyên liệu**: **chạm ô Ngày để chọn / bỏ chọn** (nhiều ngày, cả các tháng khác; hàng đã chọn nền xanh + ✓, dòng phụ "Đã chọn n ngày"), có chọn thì thêm FAB [X] bỏ chọn hết.
   **FAB tờ ghi chú (`note`)** gom MỌI nguyên liệu của các món trong các ngày đã chọn (không trùng, dùng ở nhiều ngày hơn đứng trước, cùng số theo ABC; `ingredientsOf`)
   rồi mở **Tạo ghi chú** của app Ghi chú (`/note/sent/new`) **điền sẵn** tên "Nguyên liệu ăn dặm 27/11, 28/11" + mỗi nguyên liệu 1 thẻ (router state `prefill: { name, texts, returnTo }`, `NoteFormPage` đọc khi tạo mới; coi như chưa lưu); **lưu xong hoặc bấm ‹ đều quay lại Thực đơn ăn dặm** đúng tháng đang xem (`returnTo`).
@@ -357,7 +365,7 @@ Dữ liệu Firestore (xem `src/pages/baby/data/api.ts`), thuộc gia đình đa
   dữ liệu cũ (`vaccines` là mảng tên, hoặc 1 chuỗi `vaccine`) đọc thành mũi chỉ có tên vaccine, sửa lại thì lưu dạng mới)
 - `families/{familyId}/babyMenus/{childId}_{YYYY-MM}`: thực đơn ăn dặm 1 tháng của 1 con (`childId` ("none" khi chưa có con), `month`, `days` = map số ngày "1"…"31" → `{ dishes: [{ name, ingredients: string[] }], note }`, `updatedAt`, `updatedByName`;
   dữ liệu cũ lưu chuỗi `menu` (mỗi dòng 1 món, "A + B" = nguyên liệu) vẫn đọc được bằng `parseMenuText`, đã chuyển hết sang `dishes` ngày 30/11/2026)
-- `families/{familyId}/babyDishLib/all`: món ăn có sẵn của cả gia đình, không gắn ngày (`dishes` = `[{ name, ingredients }]`, `updatedAt`, `updatedByName`)
+- `families/{familyId}/babyDishLib/all`: KHO MÓN ĂN của cả gia đình, không gắn ngày (`dishes` = `[{ name, ingredients }]`, `managed` = đã quản lý bằng màn hình Món ăn, `updatedAt`, `updatedByName`)
 - `families/{familyId}/babyFoods/{id}`: thực phẩm đã thử (`childId`, `name`, `group`, `allergen`, `firstTried` "YYYY-MM-DD" hoặc null, `status` trying / ok / reaction, `reaction`, `createdByName`)
 - `families/{familyId}/babyEntries/{entryId}`: hoạt động (`childId` = của con nào, `meal` = chi tiết bữa ăn dặm `{ foods: string[], amount, texture, rating }` hoặc null, `cardId`, `start`, `minutes`, `end`, `createdByName`; chưa hoàn thành thì `minutes` / `end` = null) + lưu sẵn `name` / `icon` / `color` của thẻ
   để sửa / xoá thẻ không làm mất lịch sử

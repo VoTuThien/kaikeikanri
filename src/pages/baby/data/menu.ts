@@ -1,6 +1,6 @@
-import { doc, deleteField, onSnapshot, query, serverTimestamp, setDoc, where, type DocumentData } from 'firebase/firestore'
+import { doc, deleteField, getDocs, onSnapshot, query, serverTimestamp, setDoc, where, writeBatch, type DocumentData } from 'firebase/firestore'
 import { familyCol } from '../../../lib/family'
-import { commit, type Actor } from '../../../lib/firestore'
+import { commit, requireDb, type Actor } from '../../../lib/firestore'
 import { familyKey, useLiveQuery } from '../../../lib/liveQuery'
 
 // Thực đơn ăn dặm theo THÁNG của từng con (màn hình /baby/foods):
@@ -109,21 +109,40 @@ export async function saveMenuNote(childId: string | null, month: string, day: n
   )
 }
 
-// Các món của 1 ngày (màn hình Thực đơn): thay cả danh sách món của ngày đó, xoá chuỗi `menu` cũ
-export async function saveDayDishes(childId: string | null, month: string, day: number, dishes: Dish[], by: Actor) {
-  await commit(
-    setDoc(
-      doc(menusCol(), menuId(childId, month)),
-      {
-        childId: childId ?? 'none',
-        month,
-        days: { [String(day)]: { dishes, menu: deleteField() } },
-        updatedAt: serverTimestamp(),
-        updatedByName: by.name,
-      },
-      { merge: true },
-    ),
+// Các món của 1 ngày (màn hình Thực đơn): thay cả danh sách món của ngày đó, xoá chuỗi `menu` cũ.
+// `added` = các món MỚI THÊM vào ngày này (không có lúc mở màn hình): món nào chưa có trong KHO MÓN ĂN thì thêm vào kho (cùng 1 batch);
+// món đã có trong kho mà kho chưa có nguyên liệu thì điền nguyên liệu vừa nhập. Bỏ món khỏi 1 ngày KHÔNG xoá món khỏi kho.
+export async function saveDayDishes(childId: string | null, month: string, day: number, dishes: Dish[], by: Actor, lib?: DishLib, added: Dish[] = []) {
+  const batch = writeBatch(requireDb())
+  batch.set(
+    doc(menusCol(), menuId(childId, month)),
+    {
+      childId: childId ?? 'none',
+      month,
+      days: { [String(day)]: { dishes, menu: deleteField() } },
+      updatedAt: serverTimestamp(),
+      updatedByName: by.name,
+    },
+    { merge: true },
   )
+  if (lib) {
+    const next = lib.dishes.map((d) => ({ ...d }))
+    const index = new Map(next.map((d, i) => [nameKey(d.name), i]))
+    let changed = false
+    for (const d of added) {
+      const i = index.get(nameKey(d.name))
+      if (i === undefined) {
+        index.set(nameKey(d.name), next.length)
+        next.push({ name: d.name, ingredients: d.ingredients })
+        changed = true
+      } else if (!next[i].ingredients.length && d.ingredients.length) {
+        next[i] = { ...next[i], ingredients: d.ingredients }
+        changed = true
+      }
+    }
+    if (changed) batch.set(libDoc(), { dishes: next, updatedAt: serverTimestamp(), updatedByName: by.name }, { merge: true })
+  }
+  await commit(batch.commit())
 }
 
 // ---- Lịch sử món ăn / nguyên liệu (tính từ mọi tháng) ----
@@ -159,7 +178,10 @@ function newer(a: string, b: string, now: string) {
 
 // `library` = danh sách món có sẵn (chưa gắn ngày, `useDishLibrary`): món chưa ăn ngày nào vẫn có trong danh sách / gợi ý,
 // lastDate = "" (hiện "Chưa ăn lần nào"), times = 0; đã ăn thì lấy theo lần ăn mới nhất như thường.
-export function menuHistory(all: Record<string, MonthMenu>, library: Dish[] = []) {
+// Đã QUẢN LÝ kho (`lib.managed`, sau lần thêm / sửa / xoá đầu tiên ở màn hình Món ăn): danh sách món = ĐÚNG các món trong kho
+// (tên + nguyên liệu theo kho; số ngày / lần ăn cuối vẫn tính từ thực đơn) → món đã xoá khỏi kho không còn trong danh sách / gợi ý.
+export function menuHistory(all: Record<string, MonthMenu>, lib: DishLib = { dishes: [], managed: false }) {
+  const library = lib.dishes
   const now = today()
   const entries: { date: string; dish: Dish }[] = []
   for (const [month, days] of Object.entries(all))
@@ -212,8 +234,15 @@ export function menuHistory(all: Record<string, MonthMenu>, library: Dish[] = []
   }
   const byLast = <T extends { lastDate: string; name: string }>(a: T, b: T) =>
     a.lastDate === b.lastDate ? a.name.localeCompare(b.name, 'vi') : newer(a.lastDate, b.lastDate, now) ? -1 : 1
+  const dishList = lib.managed
+    ? library.map((d) => {
+        const k = nameKey(d.name)
+        const h = dishes.get(k)
+        return { key: k, name: d.name, ingredients: d.ingredients, lastDate: h?.lastDate ?? '', times: h?.times ?? 0 }
+      })
+    : [...dishes.values()]
   return {
-    dishes: [...dishes.values()].sort(byLast),
+    dishes: dishList.sort(byLast),
     ingredients: [...ings.values()]
       .map(({ dishSet, withCount, ...rest }) => ({
         ...rest,
@@ -234,14 +263,54 @@ export function suggestNames<T extends { name: string }>(list: T[], text: string
 // "2026-11-30" -> "30/11/2026"
 export const dateLabel = (iso: string) => iso.split('-').reverse().join('/')
 
-// ---- Danh sách món có sẵn (không gắn ngày) của cả gia đình ----
-//   families/{familyId}/babyDishLib/all { dishes: [{ name, ingredients }], updatedAt }
-// Dùng cho danh sách Món ăn / Nguyên liệu và gợi ý khi nhập (vd danh sách món mẫu người dùng đưa, nhập bằng script).
-export function useDishLibrary(uid: string): Dish[] | null {
-  return useLiveQuery<Dish[]>(uid ? familyKey('babyDishLib') : null, (on) =>
-    onSnapshot(doc(familyCol('babyDishLib'), 'all'), (snap) => {
-      const list = snap.data()?.dishes
-      on(Array.isArray(list) ? list.map(toDish).filter((x): x is Dish => !!x) : [], snap.metadata.fromCache)
+// ---- KHO MÓN ĂN của cả gia đình (không gắn ngày) ----
+//   families/{familyId}/babyDishLib/all { dishes: [{ name, ingredients }], managed, updatedAt, updatedByName }
+// Lúc đầu là danh sách món mẫu (nhập bằng script); màn hình Món ăn hiện kho = món có sẵn + món đã từng ăn (`menuHistory`).
+// Lần THÊM / SỬA / XOÁ đầu tiên ở màn hình Món ăn ghi lại cả danh sách đang hiện vào kho và bật `managed`: từ đó kho là nguồn chính.
+// Món mới nhập ở Thực đơn 1 ngày tự thêm vào kho (`saveDayDishes`).
+export interface DishLib {
+  dishes: Dish[]
+  managed: boolean
+}
+const libDoc = () => doc(familyCol('babyDishLib'), 'all')
+
+export function useDishLibrary(uid: string): DishLib | null {
+  return useLiveQuery<DishLib>(uid ? familyKey('babyDishLib') : null, (on) =>
+    onSnapshot(libDoc(), (snap) => {
+      const data = snap.data()
+      const list = data?.dishes
+      on({ dishes: Array.isArray(list) ? list.map(toDish).filter((x): x is Dish => !!x) : [], managed: !!data?.managed }, snap.metadata.fromCache)
     }),
   )
+}
+
+// Ghi cả kho món ăn (đã thêm / sửa / xoá) + bật `managed`. Đổi TÊN 1 món (`rename`) thì đổi luôn tên món đó trong MỌI thực đơn đã lập
+// của cả gia đình (mọi con, mọi tháng; trùng tên món khác trong cùng ngày thì gộp làm 1). Sửa nguyên liệu / xoá món KHÔNG đụng tới
+// thực đơn đã lập (ngày đã ăn vẫn giữ đúng những gì đã nấu).
+export async function saveDishLib(dishes: Dish[], by: Actor, rename?: { from: string; to: string }) {
+  const batch = writeBatch(requireDb())
+  batch.set(libDoc(), { dishes, managed: true, updatedAt: serverTimestamp(), updatedByName: by.name })
+  if (rename && rename.from !== rename.to) {
+    const from = nameKey(rename.from)
+    const snap = await getDocs(menusCol())
+    for (const d of snap.docs) {
+      const days = toDays(d.data())
+      const patch: Record<string, unknown> = {}
+      for (const [day, v] of Object.entries(days)) {
+        if (!v.dishes.some((x) => nameKey(x.name) === from)) continue
+        const seen = new Set<string>()
+        patch[`days.${day}.dishes`] = v.dishes
+          .map((x) => (nameKey(x.name) === from ? { ...x, name: rename.to } : x))
+          .filter((x) => {
+            const k = nameKey(x.name)
+            if (seen.has(k)) return false
+            seen.add(k)
+            return true
+          })
+        patch[`days.${day}.menu`] = deleteField()
+      }
+      if (Object.keys(patch).length) batch.update(d.ref, { ...patch, updatedAt: serverTimestamp(), updatedByName: by.name })
+    }
+  }
+  await commit(batch.commit())
 }

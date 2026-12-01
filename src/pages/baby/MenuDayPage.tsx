@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Navigate, useParams } from 'react-router-dom'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
 import { PageShell, ScrollArea } from '../../components/PageShell'
@@ -27,6 +28,10 @@ import {
 
 // Thực đơn 1 ngày (/baby/foods/day/YYYY-MM-DD, mở khi chạm ô Thực đơn ở bảng Thực đơn ăn dặm), của CON ĐANG CHỌN:
 // - Danh sách MÓN ĂN, mỗi món 1 thẻ: [tên món] [X bỏ món] / các nguyên liệu (chạm × để bỏ) / [ô thêm nguyên liệu] [+].
+// - Gõ xong tên 1 món rồi bấm Enter / nút xong của bàn phím (hoặc chọn 1 gợi ý) = XÁC NHẬN món đó: tự có ngay 1 thẻ món TRỐNG ngay sau
+//   (đã có sẵn thẻ trống ngay sau thì dùng thẻ đó) và con trỏ nhảy xuống để gõ món tiếp theo (`confirmDish`). Tên đang trống thì Enter không làm gì
+//   (không tự tạo thêm thẻ trống). FAB [+] vẫn thêm thẻ món như cũ. Focus đổi NGAY trong lúc xử lý phím / chạm (`flushSync`) để iOS giữ bàn phím.
+// - Món MỚI thêm vào ngày (không có lúc mở) mà chưa có trong KHO món ăn thì được thêm vào kho khi lưu; bỏ món khỏi ngày không xoá khỏi kho.
 // - Gõ tên món: gợi ý các món đã từng ăn (không phân biệt dấu / hoa thường, như gợi ý ở Tạo ghi chú); chọn gợi ý thì điền luôn
 //   NGUYÊN LIỆU CỦA LẦN ĂN MỚI NHẤT (nếu món đang nhập chưa có nguyên liệu).
 // - Tên món dạng "Cà rốt + bí đỏ": rời ô tên (và khi lưu) thì TỰ THÊM các nguyên liệu Cà rốt, Bí đỏ (`namedIngredients`, không trùng cái đã có).
@@ -40,7 +45,7 @@ const SQUARE = 'flex h-12 w-12 shrink-0 items-center justify-center border borde
 const TIP = 'flex min-h-9 w-full items-center gap-2 border border-white/15 bg-white/10 px-3 py-1.5 text-left text-sm transition active:scale-[0.98]'
 const CHIP = 'flex h-8 items-center gap-1 border border-emerald-200/30 bg-emerald-400/20 pr-1 pl-2.5 text-sm'
 
-interface Row {
+export interface Row {
   key: string
   name: string
   ingredients: string[]
@@ -48,7 +53,7 @@ interface Row {
 }
 
 let seq = 0
-const newRow = (d?: Dish): Row => ({ key: `r${++seq}`, name: d?.name ?? '', ingredients: d?.ingredients ?? [], draft: '' })
+export const newRow = (d?: Dish): Row => ({ key: `r${++seq}`, name: d?.name ?? '', ingredients: d?.ingredients ?? [], draft: '' })
 
 function parseDate(text: string | undefined) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text ?? '')
@@ -77,7 +82,10 @@ export function MenuDayPage() {
       initial={days[String(parsed.day)]?.dishes ?? []}
       dishes={history.dishes}
       ingredients={history.ingredients}
-      onSave={(list) => saveDayDishes(childId, parsed.month, parsed.day, list, actor)}
+      onSave={(list) => {
+        const before = new Set((days[String(parsed.day)]?.dishes ?? []).map((d) => nameKey(d.name)))
+        return saveDayDishes(childId, parsed.month, parsed.day, list, actor, library, list.filter((d) => !before.has(nameKey(d.name))))
+      }}
     />
   )
 }
@@ -104,7 +112,6 @@ function MenuDayForm({
   const [rows, setRows] = useState<Row[]>(() => (initial.length ? initial.map(newRow) : [newRow()]))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [focusKey, setFocusKey] = useState<string | null>(null)
   const backTo = `/baby/foods?month=${month}`
 
   const dirty = useChanged(rows.map(({ name, ingredients, draft }) => ({ name, ingredients, draft })))
@@ -112,19 +119,7 @@ function MenuDayForm({
 
   const update = (key: string, f: (r: Row) => Row) => setRows((list) => list.map((r) => (r.key === key ? f(r) : r)))
 
-  // Viết nguyên liệu theo đúng cách viết đã từng dùng (vd gõ "ca rot" → "Cà rốt" nếu đã có)
-  const known = new Map(ingredients.map((i) => [nameKey(i.name), i.name]))
-  const canonical = (text: string) => known.get(nameKey(text)) ?? cleanName(text)
-
-  // Tên món "A + B" -> nguyên liệu A, B (viết hoa chữ đầu, theo cách viết đã từng dùng)
-  const namedIngredients = (name: string) =>
-    name.includes('+')
-      ? name
-          .split('+')
-          .map(cleanName)
-          .filter(Boolean)
-          .map((x) => canonical(x[0].toLocaleUpperCase('vi') + x.slice(1)))
-      : []
+  const { canonical, namedIngredients } = ingredientNamer(ingredients)
   function fillFromName(key: string) {
     update(key, (r) => {
       const add = namedIngredients(r.name)
@@ -140,8 +135,25 @@ function MenuDayForm({
 
   function addDish() {
     const r = newRow()
-    setRows((list) => [...list, r])
-    setFocusKey(r.key)
+    flushSync(() => setRows((list) => [...list, r]))
+    focusName(r.key)
+  }
+
+  // Xác nhận món (Enter ở ô tên / chọn gợi ý): thêm nguyên liệu theo tên "A + B", rồi chuyển xuống thẻ món TRỐNG ngay sau (chưa có thì tạo)
+  function confirmDish(key: string, patch?: Partial<Row>) {
+    const i = rows.findIndex((r) => r.key === key)
+    if (i < 0) return
+    const cur = { ...rows[i], ...patch }
+    if (!cleanName(cur.name)) return // chưa nhập gì: không tạo thêm thẻ trống
+    const add = namedIngredients(cur.name)
+    const next = [...rows]
+    next[i] = add.length ? { ...cur, ingredients: uniqueNames([...cur.ingredients, ...add]) } : cur
+    const after = next[i + 1]
+    const empty = after && !cleanName(after.name) && !after.ingredients.length && !after.draft.trim()
+    const target = empty ? after : newRow()
+    if (!empty) next.splice(i + 1, 0, target)
+    flushSync(() => setRows(next))
+    focusName(target.key)
   }
 
   function removeDish(key: string) {
@@ -189,7 +201,6 @@ function MenuDayForm({
               key={r.key}
               index={i}
               row={r}
-              autoFocus={focusKey === r.key}
               dishTips={(text) =>
                 suggestNames(
                   dishes,
@@ -200,7 +211,8 @@ function MenuDayForm({
               ingredientTips={(text) => suggestNames(ingredients, text, r.ingredients)}
               onName={(name) => update(r.key, (x) => ({ ...x, name }))}
               onNameDone={() => fillFromName(r.key)}
-              onPickDish={(d) => update(r.key, (x) => ({ ...x, name: d.name, ingredients: x.ingredients.length ? x.ingredients : d.ingredients }))}
+              onPickDish={(d) => confirmDish(r.key, { name: d.name, ingredients: r.ingredients.length ? r.ingredients : d.ingredients })}
+              onConfirm={() => confirmDish(r.key)}
               onDraft={(draft) => update(r.key, (x) => ({ ...x, draft }))}
               onAddIngredient={(text) => addIngredient(r.key, text)}
               onRemoveIngredient={(name) => update(r.key, (x) => ({ ...x, ingredients: x.ingredients.filter((n) => n !== name) }))}
@@ -218,10 +230,29 @@ function MenuDayForm({
   )
 }
 
-function DishCard({
+const focusName = (key: string) => document.getElementById(`dish-${key}`)?.focus()
+
+// Viết nguyên liệu theo đúng cách viết đã từng dùng (vd gõ "ca rot" → "Cà rốt" nếu đã có);
+// tên món "A + B" -> nguyên liệu A, B (viết hoa chữ đầu, theo cách viết đã từng dùng)
+export function ingredientNamer(ingredients: IngredientInfo[]) {
+  const known = new Map(ingredients.map((i) => [nameKey(i.name), i.name]))
+  const canonical = (text: string) => known.get(nameKey(text)) ?? cleanName(text)
+  const namedIngredients = (name: string) =>
+    name.includes('+')
+      ? name
+          .split('+')
+          .map(cleanName)
+          .filter(Boolean)
+          .map((x) => canonical(x[0].toLocaleUpperCase('vi') + x.slice(1)))
+      : []
+  return { canonical, namedIngredients }
+}
+
+// Thẻ 1 món: dùng ở Thực đơn 1 ngày và form Thêm / Sửa món trong kho (`DishFormPage`, không có nút X, không có `onConfirm`:
+// Enter ở ô tên thì nhảy xuống ô nguyên liệu)
+export function DishCard({
   index,
   row,
-  autoFocus,
   dishTips,
   ingredientTips,
   onName,
@@ -231,10 +262,11 @@ function DishCard({
   onAddIngredient,
   onRemoveIngredient,
   onRemove,
+  onConfirm,
+  namePlaceholder,
 }: {
   index: number
   row: Row
-  autoFocus: boolean
   dishTips: (text: string) => DishInfo[]
   ingredientTips: (text: string) => IngredientInfo[]
   onName: (name: string) => void
@@ -243,16 +275,15 @@ function DishCard({
   onDraft: (text: string) => void
   onAddIngredient: (text: string) => void
   onRemoveIngredient: (name: string) => void
-  onRemove: () => void
+  onRemove?: () => void
+  onConfirm?: () => void
+  namePlaceholder?: string
 }) {
   const [active, setActive] = useState<'name' | 'ing' | null>(null)
   const timer = useRef(0)
   const nameRef = useRef<HTMLInputElement>(null)
   const ingRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    if (autoFocus) nameRef.current?.focus()
-  }, [autoFocus])
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   const focus = (f: 'name' | 'ing') => () => {
@@ -276,7 +307,7 @@ function DishCard({
             id={`dish-${row.key}`}
             label={`Tên món ${n}`}
             hideLabel
-            placeholder={`Món ${n}: tên món ăn`}
+            placeholder={namePlaceholder ?? `Món ${n}: tên món ăn`}
             autoComplete="off"
             enterKeyHint="next"
             className="font-semibold"
@@ -290,14 +321,19 @@ function DishCard({
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()
-                ingRef.current?.focus()
+                if (onConfirm) {
+                  setActive(null)
+                  onConfirm()
+                } else ingRef.current?.focus()
               }
             }}
           />
         </div>
-        <button type="button" aria-label={`Bỏ món ${n}`} className={SQUARE} onClick={onRemove}>
-          <LineIcon icon="cancel" className="h-5 w-5" />
-        </button>
+        {onRemove && (
+          <button type="button" aria-label={`Bỏ món ${n}`} className={SQUARE} onClick={onRemove}>
+            <LineIcon icon="cancel" className="h-5 w-5" />
+          </button>
+        )}
       </div>
 
       {/* Gợi ý món đã từng ăn: chọn thì điền luôn nguyên liệu của lần ăn mới nhất */}
@@ -309,9 +345,9 @@ function DishCard({
               type="button"
               className={TIP}
               onClick={() => {
-                onPickDish(d)
                 setActive(null)
-                ingRef.current?.focus()
+                onPickDish(d)
+                if (!onConfirm) ingRef.current?.focus()
               }}
             >
               <span className="text-white/50">↳</span>

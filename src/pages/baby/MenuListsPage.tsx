@@ -1,15 +1,23 @@
 import { useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
 import { PageShell, ScrollArea } from '../../components/PageShell'
+import { Alert } from '../../components/ui/Alert'
+import { Button } from '../../components/ui/Button'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { FAB_SPACE, FabGroup, FabLink, FabSkeleton } from '../../components/ui/Fab'
 import { GlassPanel } from '../../components/ui/GlassPanel'
+import { TextField } from '../../components/ui/TextField'
 import { LIST_CARD, LIST_CARDS_GAP, LIST_CARDS_SCROLL } from '../../components/ui/listStyle'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { ChildPicker, ChildPickerSkeleton } from './components'
 import { useBaby } from './data/BabyContext'
-import { dateLabel, menuHistory, useAllMenus, useDishLibrary } from './data/menu'
+import { dateLabel, foldKey, menuHistory, saveDishLib, useAllMenus, useDishLibrary, type DishInfo } from './data/menu'
 
 // 2 màn hình danh sách mở từ FAB ở Thực đơn ăn dặm, của CON ĐANG CHỌN (tính từ thực đơn mọi tháng, `menuHistory`; mới dùng gần nhất trước):
-// - Món ăn (/baby/foods/dishes): mỗi món 1 thẻ (tên, lần ăn cuối, số ngày đã ăn); chạm thẻ để xem NGUYÊN LIỆU CỦA LẦN ĂN MỚI NHẤT.
+// - Món ăn (/baby/foods/dishes) = KHO MÓN ĂN: mỗi món 1 thẻ (tên, lần ăn cuối, số ngày đã ăn); chạm thẻ để xem nguyên liệu + 2 nút [Sửa] [Xoá].
+//   Ô tìm kiếm ở trên (không phân biệt dấu / hoa thường, tìm cả theo nguyên liệu); FAB [+] thêm món (`DishFormPage`).
+//   Xoá: hỏi lại bằng hộp thoại rồi mới xoá ĐÚNG món đó khỏi kho (`saveDishLib`); thực đơn các ngày đã lập giữ nguyên.
 // - Nguyên liệu (/baby/foods/ingredients): mỗi nguyên liệu 1 thẻ (tên, lần chế biến cuối, số lần); chạm để xem các MÓN đã dùng nó
 //   và các nguyên liệu ĐÃ DÙNG CHUNG (hay dùng chung nhất trước).
 // Đây cũng là nguồn gợi ý khi nhập ở màn hình Thực đơn của 1 ngày.
@@ -46,27 +54,60 @@ function FoldCard({ title, meta, open, onToggle, children }: { title: string; me
   )
 }
 
-function useHistory() {
+export function useHistory() {
   const { loading, child, actor } = useBaby()
   const all = useAllMenus(actor.uid, child?.id ?? null)
   const library = useDishLibrary(actor.uid)
-  return { child, history: loading || !all || !library ? null : menuHistory(all, library) }
+  return { child, actor, history: loading || !all || !library ? null : menuHistory(all, library) }
 }
+
+// Kho món ăn để ghi lại (từ danh sách đang hiện, bỏ số liệu ăn)
+export const libFrom = (list: DishInfo[]) => list.map((d) => ({ name: d.name, ingredients: d.ingredients }))
 
 function Empty({ text }: { text: string }) {
   return <GlassPanel className="px-4 py-6 text-center text-sm text-white/70">{text}</GlassPanel>
 }
 
 export function DishesPage() {
-  const { child, history } = useHistory()
+  const { child, actor, history } = useHistory()
+  const navigate = useNavigate()
   const [open, setOpen] = useState<string | null>(null)
-  if (!history) return <MenuListSkeleton />
-  const list = history.dishes
+  const [search, setSearch] = useState('')
+  const [removing, setRemoving] = useState<DishInfo | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  if (!history) return <MenuListSkeleton search fabs={1} />
+  const all = history.dishes
+  const q = foldKey(search)
+  const list = q ? all.filter((d) => foldKey(d.name).includes(q) || d.ingredients.some((i) => foldKey(i).includes(q))) : all
+
+  async function remove() {
+    if (!removing) return
+    setBusy(true)
+    setError('')
+    try {
+      await saveDishLib(libFrom(all.filter((d) => d.key !== removing.key)), actor)
+      setNotice(`Đã xoá món "${removing.name}" khỏi kho.`)
+      setOpen(null)
+      setRemoving(null)
+    } catch (err) {
+      console.error(err)
+      setError('Xoá món thất bại, vui lòng thử lại.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <PageShell>
-      <AppHeader title="Món ăn" subtitle={`${list.length} món · ${list.filter((d) => d.times > 0).length} món đã ăn`} backTo="/baby/foods" right={child ? <ChildPicker /> : undefined} />
-      <ScrollArea className={`${LIST_CARDS_SCROLL} ${LIST_CARDS_GAP}`}>
-        {list.length === 0 && <Empty text="Chưa có món nào. Chạm ô Thực đơn của 1 ngày để nhập món ăn." />}
+      <AppHeader title="Món ăn" subtitle={`${all.length} món · ${all.filter((d) => d.times > 0).length} món đã ăn`} backTo="/baby/foods" right={child ? <ChildPicker /> : undefined} />
+      <TextField id="dish-search" label="Tìm món ăn" hideLabel type="search" placeholder="Tìm món hoặc nguyên liệu" autoComplete="off" value={search} onChange={(e) => setSearch(e.target.value)} />
+      {error && <Alert type="error">{error}</Alert>}
+      {notice && !error && <Alert type="success">{notice}</Alert>}
+      <ScrollArea className={`${LIST_CARDS_SCROLL} ${LIST_CARDS_GAP} ${FAB_SPACE}`}>
+        {all.length === 0 && <Empty text="Chưa có món nào. Bấm + để thêm món vào kho." />}
+        {all.length > 0 && list.length === 0 && <Empty text={`Không có món nào khớp "${search.trim()}".`} />}
         {list.map((d) => (
           <FoldCard
             key={d.key}
@@ -75,11 +116,27 @@ export function DishesPage() {
             open={open === d.key}
             onToggle={() => setOpen((k) => (k === d.key ? null : d.key))}
           >
-            <p className="text-xs leading-4 text-white/60">{d.lastDate ? `Nguyên liệu lần ăn mới nhất (${dateLabel(d.lastDate)})` : 'Nguyên liệu (món có sẵn, chưa ăn lần nào)'}</p>
+            <p className="text-xs leading-4 text-white/60">Nguyên liệu</p>
             <Chips items={d.ingredients} empty="Chưa nhập nguyên liệu" />
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <Button variant="secondary" onClick={() => navigate(`/baby/foods/dishes/edit?name=${encodeURIComponent(d.name)}`)}>
+                Sửa
+              </Button>
+              <Button variant="danger" onClick={() => setRemoving(d)}>
+                Xoá
+              </Button>
+            </div>
           </FoldCard>
         ))}
       </ScrollArea>
+      <FabGroup>
+        <FabLink to="/baby/foods/dishes/new" icon="add" label="Thêm món vào kho" />
+      </FabGroup>
+      {removing && (
+        <ConfirmDialog title="Xoá món ăn?" confirmLabel="Xoá" danger loading={busy} onCancel={() => setRemoving(null)} onConfirm={() => void remove()}>
+          Xoá món <b className="text-white">{removing.name}</b> khỏi kho món ăn? Thực đơn các ngày đã lập vẫn giữ nguyên.
+        </ConfirmDialog>
+      )}
     </PageShell>
   )
 }
@@ -113,10 +170,11 @@ export function IngredientsPage() {
   )
 }
 
-export function MenuListSkeleton() {
+export function MenuListSkeleton({ search, fabs = 0 }: { search?: boolean; fabs?: number }) {
   return (
     <PageShell>
       <AppHeaderSkeleton subtitle right={<ChildPickerSkeleton />} />
+      {search && <Skeleton className="h-12 w-full" />}
       <ScrollArea className={`${LIST_CARDS_SCROLL} ${LIST_CARDS_GAP} !overflow-hidden`}>
         {Array.from({ length: 7 }, (_, i) => (
           <div key={i} className={`${LIST_CARD} ${CARD_HEAD}`}>
@@ -127,6 +185,7 @@ export function MenuListSkeleton() {
           </div>
         ))}
       </ScrollArea>
+      {fabs > 0 && <FabSkeleton count={fabs} />}
     </PageShell>
   )
 }
