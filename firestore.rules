@@ -78,6 +78,9 @@ service cloud.firestore {
       // Thực đơn ăn dặm theo tháng của từng con
       match /babyMenus/{id} { allow read, write: if isMember(fid); }
       match /babyDishLib/{id} { allow read, write: if isMember(fid); }
+      // Nhật ký công thức ăn dặm (chữ + ảnh bìa) và ảnh của công thức (mỗi ảnh 1 tài liệu, có recipeId)
+      match /babyRecipes/{id} { allow read, write: if isMember(fid); }
+      match /babyRecipePhotos/{id} { allow read, write: if isMember(fid); }
       // App Ghi chú: ghi chú gửi cho thành viên và thẻ ghi chú đã từng nhập (gợi ý)
       match /notes/{id} { allow read, write: if isMember(fid); }
       // Bot Zalo (token, id nhóm Zalo): thành viên đọc được để máy của mình gửi tin báo ghi chú, CHỈ CHỦ GIA ĐÌNH sửa

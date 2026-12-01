@@ -16,6 +16,7 @@ const FEATURES: Feature[] = [
   { icon: '👶', label: 'Con', hint: 'Thông tin các con', to: '/baby/children' },
   { icon: '📏', label: 'Phát triển', hint: 'Cao, nặng, vắc xin', to: '/baby/growth' },
   { icon: '🥕', label: 'Thực đơn ăn dặm', hint: 'Theo từng ngày', to: '/baby/foods' },
+  { icon: '📖', label: 'Nhật ký công thức', hint: 'Công thức ăn dặm', to: '/baby/recipes' },
   { icon: '⚙️', label: 'Cài đặt', hint: 'Tuỳ chỉnh app Chăm con' },
 ]
 

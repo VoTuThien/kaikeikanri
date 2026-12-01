@@ -32,3 +32,29 @@ export async function fileToSquareDataUrl(file: File, size = 256, quality = 0.82
   ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size)
   return canvas.toDataURL('image/jpeg', quality)
 }
+
+// Thu nhỏ ảnh (giữ tỉ lệ, cạnh dài ≤ maxSide) rồi trả về data URL JPEG. Nhận File (ảnh chọn / chụp) hoặc data URL có sẵn.
+// Dùng cho ảnh món ăn ở Nhật ký công thức: 900px chất lượng 0.7 thường ~70–120KB.
+export async function shrinkImage(src: File | string, maxSide = 900, quality = 0.7): Promise<string> {
+  const img = typeof src === 'string' ? await loadUrl(src) : await loadImage(src)
+  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight))
+  const w = Math.max(1, Math.round(img.naturalWidth * scale))
+  const h = Math.max(1, Math.round(img.naturalHeight * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Trình duyệt không hỗ trợ xử lý ảnh')
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(img, 0, 0, w, h)
+  return canvas.toDataURL('image/jpeg', quality)
+}
+
+function loadUrl(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('Không đọc được ảnh'))
+    img.src = url
+  })
+}

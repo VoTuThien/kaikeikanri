@@ -352,6 +352,20 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
   **Kéo 2 tay cầm ở đường phân cách trên hàng tiêu đề để đổi độ rộng cột**: độ rộng là tỉ lệ bề ngang bảng (tổng 100%, không tràn màn hình), 1 cột rộng ra thì cột bên cạnh hẹp lại,
   mỗi cột có bề rộng tối thiểu (`MIN_COLS`); lưu ở localStorage `baby-menu-cols`. Hàng tiêu đề dính, chỉ bảng cuộn dọc.
   Dữ liệu cũ `babyFoods` (danh sách thực phẩm đã thử) **vẫn giữ** và vẫn dùng cho chọn món ở bữa ăn dặm trên Time line; form `/baby/foods/new|:id` (`FoodFormPage`) còn route nhưng không còn chỗ mở.
+- [x] **Nhật ký công thức** (`/baby/recipes`, ô "Nhật ký công thức" 📖 + phím tắt `baby-recipes`; code `src/pages/baby/recipe/`, dữ liệu `data/recipes.ts`) — công thức ăn dặm của CẢ GIA ĐÌNH (không theo con),
+  **giao diện kiểu Apple Journal** (`recipe/journalUi.tsx`: `JournalShell` nền KEM `#F7F3EA`, thẻ trắng bo tròn `CARD`, chữ tối, tiêu đề lớn đậm, `Chip`, `Tag`, icon nét `JIcon`, `LightSkeleton`) —
+  **NGOẠI LỆ CÓ CHỦ ĐÍCH của quy ước mục 5** (người dùng yêu cầu 1/12/2026): cả màn hình nằm trong vùng `data-round` nên được bo góc, nền kem phủ kín bầu trời sao; FAB vẫn dùng `Fab` như cũ.
+  - **Danh sách** (`RecipesPage`): tiêu đề "Nhật ký công thức" + số công thức; ô **tìm theo tên món** (cả tên nguyên liệu, `foldKey`); nút phễu mở khung **lọc Độ tuổi** (6…11 tháng, 12 tháng+) + **Bữa ăn** (sáng / trưa / tối / phụ), có số bộ lọc đang bật;
+    mỗi công thức 1 thẻ: ảnh bìa (nếu có), tên, 2 dòng nội dung, ngày tạo, nhãn tuổi / bữa / số ảnh; chạm → **Xem** (`/baby/recipes/:id`, `RecipeViewPage`: ảnh lớn, tên, nhãn, nội dung, Nguyên liệu (tên … định lượng), Cách chế biến đánh số, Ghi chú;
+    FAB [xoá] (hỏi lại `ConfirmDialog`, xoá cả ảnh) [sửa]). FAB [+] → **Viết** (`/baby/recipes/new`, sửa `/baby/recipes/:id/edit`, `RecipeFormPage`).
+  - **Viết / sửa**: ngày ở trên, ảnh (ảnh đầu = ảnh bìa, × để bỏ), **tên món** chữ lớn, **nội dung** viết tự do (ô tự cao `AutoText`), thẻ Độ tuổi + Bữa ăn (chạm chọn, chạm lại bỏ),
+    Nguyên liệu (tên + định lượng; Enter ở định lượng dòng cuối thêm dòng mới), Cách chế biến (từng bước), Ghi chú. **Không trường nào bắt buộc** (cần ít nhất 1 thứ).
+    **Thanh công cụ ở đáy** (thẻ trắng bo tròn) [ảnh từ thư viện (chọn nhiều)] [chụp ảnh (`ImagePicker capture`)]
+    [+ menu: thêm nguyên liệu / thêm bước / viết ghi chú] + FAB lưu bên phải (chấm đỏ khi chưa lưu, `useUnsavedChanges`). Lưu xong mở màn hình Xem (replace).
+  - **KHÔNG có ghi âm** (người dùng bỏ 1/12/2026). **Ảnh KHÔNG dùng Storage** (gói Spark không tạo được Storage, người dùng không lên Blaze): ảnh thu nhỏ ≤ 900px JPEG 0,7
+    (`shrinkImage` trong `src/lib/image.ts`), **MỖI ẢNH 1 TÀI LIỆU** `babyRecipePhotos` (có `recipeId`, `order`) nên không vướng giới hạn 1MB / tài liệu; tối đa `MAX_PHOTOS` = 30 ảnh / công thức.
+    Lưu / xoá ghi công thức + ảnh mới + thứ tự + xoá ảnh đã bỏ trong 1 batch. Danh sách chỉ đọc `babyRecipes` (có ảnh bìa 480px) nên tải nhẹ; mở 1 công thức n ảnh tốn n lượt đọc.
+  - `ImagePicker` có thêm `multiple` / `capture`; `ConfirmDialog` dùng chung.
 - [x] **Ăn dặm — chi tiết bữa ăn trên Time line**: thẻ ăn dặm (`isMealCard`: icon 🥣 hoặc tên có "ăn dặm") thì khung nhập có thêm `MealFields` (`MealFields.tsx`):
   **chạm chọn các món** từ danh sách Thực phẩm của con (món có phản ứng viền đỏ, chọn thì cảnh báo đỏ), **gõ món mới + "Thêm"**, **lượng ăn**, **độ thô** (`MEAL_TEXTURES`),
   **con ăn thế nào** (Ăn hết / Ăn được / Ăn ít / Từ chối, chạm lại để bỏ). Thêm món mới khi đang theo dõi món khác thì nhắc quy tắc 3 ngày.
@@ -367,6 +381,8 @@ Dữ liệu Firestore (xem `src/pages/baby/data/api.ts`), thuộc gia đình đa
 - `families/{familyId}/babyMenus/{childId}_{YYYY-MM}`: thực đơn ăn dặm 1 tháng của 1 con (`childId` ("none" khi chưa có con), `month`, `days` = map số ngày "1"…"31" → `{ dishes: [{ name, ingredients: string[] }], note }`, `updatedAt`, `updatedByName`;
   dữ liệu cũ lưu chuỗi `menu` (mỗi dòng 1 món, "A + B" = nguyên liệu) vẫn đọc được bằng `parseMenuText`, đã chuyển hết sang `dishes` ngày 30/11/2026)
 - `families/{familyId}/babyDishLib/all`: KHO MÓN ĂN của cả gia đình, không gắn ngày (`dishes` = `[{ name, ingredients }]`, `managed` = đã quản lý bằng màn hình Món ăn, `updatedAt`, `updatedByName`)
+- `families/{familyId}/babyRecipes/{id}`: công thức (`title`, `body`, `ingredients` = `[{ name, amount }]`, `steps` = string[], `age` (tháng, 12 = 12 tháng+) | null, `meal` breakfast / lunch / dinner / snack | null, `note`,
+  `cover` = ảnh bìa data URL | null, `photoCount`, `createdAt`, `updatedAt`, `createdBy`, `createdByName`, `updatedByName`); `babyRecipePhotos/{photoId}`: 1 ảnh `{ recipeId, order, data }` (data URL JPEG)
 - `families/{familyId}/babyFoods/{id}`: thực phẩm đã thử (`childId`, `name`, `group`, `allergen`, `firstTried` "YYYY-MM-DD" hoặc null, `status` trying / ok / reaction, `reaction`, `createdByName`)
 - `families/{familyId}/babyEntries/{entryId}`: hoạt động (`childId` = của con nào, `meal` = chi tiết bữa ăn dặm `{ foods: string[], amount, texture, rating }` hoặc null, `cardId`, `start`, `minutes`, `end`, `createdByName`; chưa hoàn thành thì `minutes` / `end` = null) + lưu sẵn `name` / `icon` / `color` của thẻ
   để sửa / xoá thẻ không làm mất lịch sử

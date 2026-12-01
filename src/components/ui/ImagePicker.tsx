@@ -9,6 +9,8 @@ export function ImagePicker({
   disabled,
   className = '',
   round,
+  multiple,
+  capture,
   onChange,
   children,
 }: {
@@ -16,6 +18,8 @@ export function ImagePicker({
   disabled?: boolean
   className?: string
   round?: boolean // giữ hình tròn (ô chọn avatar)
+  multiple?: boolean // chọn nhiều ảnh 1 lần
+  capture?: 'environment' | 'user' // mở thẳng camera (chụp ảnh) thay vì bảng chọn
   onChange: (e: ChangeEvent<HTMLInputElement>) => void
   children: ReactNode
 }) {
@@ -25,6 +29,8 @@ export function ImagePicker({
       <input
         type="file"
         accept="image/*"
+        multiple={multiple}
+        capture={capture}
         aria-label={label}
         title=""
         disabled={disabled}
