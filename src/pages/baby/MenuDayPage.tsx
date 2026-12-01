@@ -248,6 +248,19 @@ export function ingredientNamer(ingredients: IngredientInfo[]) {
   return { canonical, namedIngredients }
 }
 
+// Ô tên món: bấm PHÍM CÁCH 2 LẦN liên tiếp ở cuối tên thì thành " + " (vd "Ớt chuông" → "Ớt chuông + ", gõ tiếp nguyên liệu sau).
+// iPhone tự đổi 2 dấu cách thành ". " → cũng nhận ra (chữ tăng đúng 1 ký tự: "x " → "x. ") và đổi thành " + ".
+// Đã có " + " ở cuối thì không thêm nữa.
+export function plusOnDoubleSpace(prev: string, next: string) {
+  if (next.length !== prev.length + 1 || !next.startsWith(prev.slice(0, -1))) return next
+  const iosPeriod = prev.endsWith(' ') && !prev.endsWith('. ') && next.endsWith('. ')
+  const twoSpaces = next.endsWith('  ')
+  if (!iosPeriod && !twoSpaces) return next
+  const base = next.replace(/[\s.]+$/, '')
+  if (!base || base.endsWith('+')) return base ? `${base} ` : next
+  return `${base} + `
+}
+
 // Thẻ 1 món: dùng ở Thực đơn 1 ngày và form Thêm / Sửa món trong kho (`DishFormPage`, không có nút X, không có `onConfirm`:
 // Enter ở ô tên thì nhảy xuống ô nguyên liệu)
 export function DishCard({
@@ -312,7 +325,7 @@ export function DishCard({
             enterKeyHint="next"
             className="font-semibold"
             value={row.name}
-            onChange={(e) => onName(e.target.value)}
+            onChange={(e) => onName(plusOnDoubleSpace(row.name, e.target.value))}
             onFocus={focus('name')}
             onBlur={() => {
               blur('name')()

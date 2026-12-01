@@ -331,6 +331,7 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
   mỗi **món ăn** 1 thẻ = **tên món** + **danh sách nguyên liệu** (chỉ có tên; chip có × để bỏ, ô "Thêm nguyên liệu" + nút +, Enter để thêm); FAB [+ thêm món] [lưu] (`saveDayDishes`, thay cả danh sách món của ngày; có `useUnsavedChanges`).
   **Gõ tên món → gợi ý các món đã từng ăn** (như gợi ý ở Tạo ghi chú: không phân biệt dấu / hoa thường, tối đa 4), chọn thì **điền luôn nguyên liệu của LẦN ĂN MỚI NHẤT** (nếu món chưa có nguyên liệu);
   **gõ nguyên liệu → gợi ý nguyên liệu đã từng dùng** (trùng tên thì lấy đúng cách viết cũ). Món để trống tên mà có nguyên liệu thì tên = "A + B". **Tên món dạng "Cà rốt + bí đỏ" thì rời ô tên (và khi lưu) TỰ THÊM nguyên liệu Cà rốt, Bí đỏ** (không trùng cái đã có).
+  **Ô tên món: bấm phím cách 2 lần ở cuối tên thì thành " + "** (`plusOnDoubleSpace`; iPhone tự đổi 2 dấu cách thành ". " cũng được đổi thành " + "), vd "Ớt chuông + Đậu que + Súp lơ".
   **Gõ xong tên món rồi bấm Enter / nút xong của bàn phím, hoặc chọn 1 gợi ý = xác nhận món** (`confirmDish`): tự có 1 thẻ món TRỐNG ngay sau (đã có thẻ trống ngay sau thì dùng thẻ đó)
   và con trỏ nhảy xuống để gõ món tiếp; tên đang trống thì Enter không tạo gì; FAB [+] vẫn thêm thẻ như cũ. Focus đổi ngay trong lúc xử lý phím / chạm (`flushSync`) để iOS giữ bàn phím.
   **Lưu ngày thì món MỚI THÊM vào ngày đó mà chưa có trong kho món ăn được thêm vào kho** (`saveDayDishes(..., lib, added)`, cùng batch); **bỏ món khỏi 1 ngày KHÔNG xoá món khỏi kho**.
