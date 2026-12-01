@@ -17,7 +17,7 @@ import { CARD, LIST_CLASS, noteTime } from './components'
 import { TextField } from '../../components/ui/TextField'
 import { addItemMoney, addNoteItem, setItemDone } from './data/api'
 import { useNote } from './data/NoteContext'
-import { itemMemo, MAX_TEXT, moneyTotal, noteDone, noteTitle, type Note, type NoteItem, type NoteMoney } from './data/types'
+import { itemMemo, MAX_TEXT, moneyTotal, noteTitle, type Note, type NoteItem, type NoteMoney } from './data/types'
 import { submitForm, useUnsavedChanges } from '../../components/UnsavedGuard'
 import { ALL_MEMBERS } from '../../lib/notifications'
 
@@ -38,6 +38,8 @@ const KINDS: { value: Kind; label: string }[] = [
 const FORM_ID = 'note-item-money-form'
 const ADD_FORM_ID = 'note-add-item-form'
 const CHECK = 'flex h-full w-14 shrink-0 items-center justify-center'
+// Sau khi bấm ô vuông đánh dấu xong: khoá ô đó bấy lâu (đếm ngược dưới nội dung) để không bấm nhầm 2 lần
+const COOLDOWN_MS = 5000
 const SKELETON_ROWS = 5
 
 // Quay lại đúng tab của danh sách
@@ -105,23 +107,47 @@ function NoteView({ note, readOnly }: { note: Note; readOnly: boolean }) {
       setSaving(false)
     }
   }
-  const done = note.items.filter((i) => i.done).length
   const open = note.items.find((i) => i.id === openId) ?? null
 
+  // Đánh dấu xong: HIỆN NGAY trên màn hình (ghi đè tạm `marks`) rồi mới ghi Firestore; sau đó KHOÁ ô vuông đó COOLDOWN_MS (đếm ngược dưới nội dung)
+  // để không bấm nhầm 2 lần. Hết thời gian thì bỏ ghi đè, hiện theo dữ liệu thật (ghi lỗi / mất mạng thì trở lại như cũ + báo lỗi nhẹ).
+  const [marks, setMarks] = useState<Record<string, { done: boolean; until: number }>>({})
+  const [now, setNow] = useState(() => Date.now())
+  const cooling = Object.keys(marks).length > 0
+  useEffect(() => {
+    if (!cooling) return
+    const t = window.setInterval(() => {
+      const t2 = Date.now()
+      setNow(t2)
+      setMarks((m) => {
+        const left = Object.entries(m).filter(([, v]) => v.until > t2)
+        return left.length === Object.keys(m).length ? m : Object.fromEntries(left)
+      })
+    }, 200)
+    return () => window.clearInterval(t)
+  }, [cooling])
+  const isDone = (item: NoteItem) => marks[item.id]?.done ?? item.done
+
   function toggleDone(item: NoteItem) {
-    if (readOnly) return
+    if (readOnly || marks[item.id]) return
+    const next = !isDone(item)
     setError('')
-    setItemDone(note.id, item.id, !item.done, actor).catch((err) => {
+    setNow(Date.now())
+    setMarks((m) => ({ ...m, [item.id]: { done: next, until: Date.now() + COOLDOWN_MS } }))
+    setItemDone(note.id, item.id, next, actor).catch((err) => {
       console.error(err)
-      setError('Lưu thất bại. Vui lòng thử lại.')
+      setError('Chưa lưu được đánh dấu (mất mạng?). Vui lòng thử lại sau.')
     })
   }
+
+  const done = note.items.filter(isDone).length
+  const allDone = note.items.length > 0 && done === note.items.length
 
   const subtitle = (
     <>
       {readOnly ? `Gửi cho ${note.toName}` : note.toUid === ALL_MEMBERS ? `Chung cả nhà · ${note.fromUid === actor.uid ? 'bạn tạo' : note.fromName}` : note.fromUid === actor.uid ? 'Bạn tự ghi' : `Từ ${note.fromName}`} · {noteTime(note.createdAt)} ·{' '}
       {/* Mọi thẻ đã xong = ghi chú hoàn thành */}
-      {noteDone(note) ? (
+      {allDone ? (
         <span className="font-semibold text-emerald-300">Đã hoàn thành</span>
       ) : (
         <span className="font-semibold text-white">
@@ -154,27 +180,34 @@ function NoteView({ note, readOnly }: { note: Note; readOnly: boolean }) {
                     {i + 1}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className={`block truncate text-sm leading-5 font-semibold ${item.done ? 'text-white/50 line-through' : ''}`}>{item.text}</span>
-                    <ItemSummary item={item} open={openId === item.id} readOnly={readOnly} />
+                    <span className={`block truncate text-sm leading-5 font-semibold ${isDone(item) ? 'text-white/50 line-through' : ''}`}>{item.text}</span>
+                    {marks[item.id] ? (
+                      // Vừa bấm: đếm ngược, chưa cho bấm lại
+                      <span className="block truncate text-xs leading-5 text-amber-200">
+                        {marks[item.id].done ? 'Đã đánh dấu xong' : 'Đã bỏ đánh dấu'} · bấm lại sau {Math.max(1, Math.ceil((marks[item.id].until - now) / 1000))}s
+                      </span>
+                    ) : (
+                      <ItemSummary item={item} open={openId === item.id} readOnly={readOnly} />
+                    )}
                   </span>
                 </button>
                 {/* Ô vuông: đánh dấu đã làm xong (chỉ xem: không bấm được) */}
                 <button
                   type="button"
                   role="checkbox"
-                  aria-checked={item.done}
+                  aria-checked={isDone(item)}
                   aria-label={`Đã làm xong: ${item.text}`}
                   aria-readonly={readOnly}
-                  disabled={readOnly}
+                  disabled={readOnly || !!marks[item.id]}
                   onClick={() => toggleDone(item)}
-                  className={`${CHECK} ${readOnly ? 'opacity-70' : ''}`}
+                  className={`${CHECK} ${readOnly ? 'opacity-70' : marks[item.id] ? 'opacity-60' : ''}`}
                 >
                   <span
                     className={`flex h-7 w-7 items-center justify-center rounded-lg border-2 transition ${
-                      item.done ? 'border-emerald-300 bg-emerald-400' : 'border-white/50 bg-white/5'
+                      isDone(item) ? 'border-emerald-300 bg-emerald-400' : 'border-white/50 bg-white/5'
                     }`}
                   >
-                    {item.done && (
+                    {isDone(item) && (
                       <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="#ffffff" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <path d="M5 12.5l4.5 4.5L19 7" />
                       </svg>

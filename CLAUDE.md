@@ -407,7 +407,8 @@ Code: `src/pages/note/` (`components.tsx`: `NoteLayout`, `MemberPicker`, `Editab
   kéo ≡ / sửa số để đổi thứ tự, trượt trái hiện thùng rác để xoá (đánh số lại); mỗi dòng hiện tên, các thẻ, số thẻ đã xong / tổng
   hoặc "Xong" (gạch ngang tên) khi ghi chú hoàn thành. Ghi chú cũ chưa có tên thì hiện nội dung các thẻ, chưa có số thì xếp sau.
   Chi tiết: thanh tiêu đề = tên ghi chú, **dòng phụ ngay dưới tiêu đề** (`AppHeader subtitle`) = người gửi / "Bạn tự ghi" · giờ ngày · số thẻ đã xong (hoặc "Đã hoàn thành").
-  Các thẻ theo thứ tự ưu tiên; **chạm ô vuông bên phải để đánh dấu đã làm xong** / bỏ đánh dấu (`setItemDone`, transaction, lưu tên người đánh dấu).
+  Các thẻ theo thứ tự ưu tiên; **chạm ô vuông bên phải để đánh dấu đã làm xong** / bỏ đánh dấu (`setItemDone`, transaction, lưu tên người đánh dấu): **dấu check hiện NGAY** (ghi đè tạm `marks`) rồi mới ghi Firestore,
+  sau đó **khoá ô đó 5 giây** (`COOLDOWN_MS`, dòng phụ đếm ngược "bấm lại sau n s") để không bấm nhầm 2 lần; hết 5 giây hiện theo dữ liệu thật (ghi lỗi / mất mạng thì trở lại như cũ + báo lỗi nhẹ).
   **Nạp / rút quỹ gắn với TỪNG THẺ, không phải cả ghi chú**: chạm phần nội dung của thẻ để mở ô nạp / rút ngay dưới thẻ đó (mỗi lần 1 thẻ;
   `Segmented` Rút / Nạp, chọn quỹ, `MoneyField`, FAB check lưu — FAB chỉ hiện khi có thẻ đang mở); **quỹ chọn sẵn = quỹ mặc định trong Cài đặt**,
   **ghi chú của giao dịch = "Tên ghi chú: nội dung thẻ"** (`itemMemo`, vd "Đi chợ: Mua cà chua"). `addItemMoney` (1 transaction): ghi giao dịch ở app Quỹ
