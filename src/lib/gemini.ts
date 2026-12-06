@@ -75,9 +75,12 @@ async function callGemini(
     const ctrl = new AbortController()
     const timer = window.setTimeout(() => ctrl.abort(), timeoutMs)
     try {
-      const res = await fetch(`${API_BASE}/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      const res = await fetch(`${API_BASE}/${model}:generateContent`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         body: JSON.stringify(body),
         signal: ctrl.signal,
       })
