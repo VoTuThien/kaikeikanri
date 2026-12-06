@@ -83,7 +83,7 @@ service cloud.firestore {
       match /babyRecipePhotos/{id} { allow read, write: if isMember(fid); }
       // App Ghi chú: ghi chú gửi cho thành viên và thẻ ghi chú đã từng nhập (gợi ý)
       match /notes/{id} { allow read, write: if isMember(fid); }
-      // Bot Zalo (token, id nhóm Zalo): thành viên đọc được để máy của mình gửi tin báo ghi chú, CHỈ CHỦ GIA ĐÌNH sửa
+      // Cài đặt gia đình (Bot Zalo, Gemini AI...): thành viên đọc được để máy mình gọi API, CHỈ CHỦ GIA ĐÌNH sửa
       match /botConfig/{id} { allow read: if isMember(fid); allow write: if isOwner(fid); }
       match /noteCards/{id} { allow read, write: if isMember(fid); }
       // Thông báo lưu lại (ghi chú gửi cho thành viên, time line của con được cập nhật): xem src/lib/notifications.ts

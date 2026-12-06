@@ -15,7 +15,7 @@ import { SIZE } from '../../components/ui/sizes'
 import type { Member } from '../family/data/api'
 import { deleteNote, reorderNotes } from './data/api'
 import { NoteProvider, useNote } from './data/NoteContext'
-import { MAX_TEXT, noteDone, noteText, noteTitle, type Note } from './data/types'
+import { cleanQty, cleanUnit, filterQtyInput, hasQty, itemQtyLabel, MAX_TEXT, MAX_UNIT, noteDone, noteText, noteTitle, type Note } from './data/types'
 import { ALL_MEMBERS, ALL_MEMBERS_NAME } from '../../lib/notifications'
 import { BLOCK_3D } from '../../components/ui/style3d'
 
@@ -131,17 +131,29 @@ export const LIST_CLASS = `-mx-1 px-1 py-1 ${FAB_SPACE}`
 export interface EditRow {
   key: string
   text: string
+  qty?: string
+  unit?: string
+}
+
+export interface SuggestItem {
+  text: string
+  unit?: string
 }
 
 const REVEAL = 76 // px, bề rộng nút thùng rác
 // Mỗi hàng là 1 thẻ glass tách rời (giống thẻ Nhóm quỹ); thẻ đang kéo thả phóng to nhẹ
 export const CARD = `${SIZE.row} flex items-center ${LIST_CARD}`
+// Khi có cột số lượng + dòng đơn vị (Tạo / Sửa ghi chú): chiều cao đồng nhất giữa mọi thẻ để kéo thả (useDragReorder) và skeleton khớp tuyệt đối
+const CARD_QTY = `h-[5.5rem] flex flex-col justify-center ${LIST_CARD}`
 const DRAGGING = LIST_CARD_DRAGGING
 const HANDLE = 'flex h-full w-8 shrink-0 cursor-grab touch-none items-center justify-center text-lg text-white/50 active:cursor-grabbing'
+const HANDLE_QTY = 'flex h-12 w-7 shrink-0 cursor-grab touch-none items-center justify-center text-lg text-white/50 active:cursor-grabbing'
 // Ô số thứ tự trên thẻ (kiểu inline của NumberField: chưa nhấn thì như số thường); cho phép gõ trong vùng select-none của SwipeActions
 const NUMBER = 'select-text'
 // Thẻ nằm trong vùng select-none của SwipeActions: cho phép chọn chữ / gõ trong ô nhập (iOS cũ chặn gõ nếu không có)
 const TEXT = '!px-3 select-text'
+const TEXT_QTY = '!px-2.5 select-text'
+const QTY_FIELD = '!px-1 !text-center select-text'
 const SUGGEST_LIMIT = 4
 // Chờ 1 chút sau khi rời ô nhập rồi mới ẩn gợi ý, để chạm vào gợi ý vẫn kịp nhận
 const BLUR_DELAY = 250
@@ -151,8 +163,13 @@ export function EditableList({
   idPrefix,
   placeholder,
   focusKey,
+  showQty,
+  detectingUnits,
   onReorder,
   onChange,
+  onQtyChange,
+  onUnitChange,
+  onPickSuggest,
   onCommit,
   onDelete,
   suggest,
@@ -162,15 +179,21 @@ export function EditableList({
   idPrefix: string
   placeholder: string
   focusKey?: string | null // thẻ vừa thêm: tự đưa con trỏ vào
+  showQty?: boolean // hiện ô số lượng + dòng đơn vị tính (Tạo / Sửa ghi chú)
+  detectingUnits?: boolean // đang gọi Gemini xác định đơn vị tính
   onReorder: (next: EditRow[]) => void
   onChange: (key: string, text: string) => void
+  onQtyChange?: (key: string, qty: string) => void
+  onUnitChange?: (key: string, unit: string) => void
+  onPickSuggest?: (key: string, item: SuggestItem) => void
   onCommit?: (key: string) => void // rời ô nhập (vd lưu nội dung ở Thẻ ghi chú)
   onDelete: (key: string) => void | Promise<void>
-  suggest?: (key: string, text: string) => string[]
+  suggest?: (key: string, text: string) => SuggestItem[]
   status?: (key: string) => { done: boolean; byName: string } | null // trạng thái của thẻ (null = thẻ mới, chưa có trạng thái)
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [active, setActive] = useState<string | null>(null)
+  const [editingUnitKey, setEditingUnitKey] = useState<string | null>(null)
   const blurTimer = useRef(0)
   const inputs = useRef(new Map<string, HTMLInputElement>())
   const pending = useRef(new Map<string, number>())
@@ -199,6 +222,10 @@ export function EditableList({
         const dragging = reorder.isDragging(i)
         const tips = suggest && active === r.key && !reorder.dragging ? suggest(r.key, r.text).slice(0, SUGGEST_LIMIT) : []
         const state = status?.(r.key) ?? null
+        const qtyFilled = hasQty(r.qty)
+        const unitText = cleanUnit(r.unit)
+        const preview = itemQtyLabel({ qty: r.qty, unit: r.unit })
+        const editingUnit = editingUnitKey === r.key
         return (
           <div
             key={r.key}
@@ -214,87 +241,233 @@ export function EditableList({
               radius={LIST_CARD_RADIUS}
               actions={() => <TrashButton onDelete={() => onDelete(r.key)} />}
             >
-              <div className={`${CARD} gap-2 pr-3`}>
-                <button type="button" aria-label={`Kéo để đổi thứ tự thẻ số ${i + 1}`} className={HANDLE} {...reorder.handleProps(i)}>
-                  ≡
-                </button>
-                <div className="w-12 shrink-0">
-                  <NumberField
-                    id={`${idPrefix}-pos-${r.key}`}
-                    label={`Số thứ tự của thẻ ${i + 1}`}
-                    hideLabel
-                    inline
-                    className={NUMBER}
-                    value={reorder.displayIndex(i)}
-                    max={rows.length}
-                    onChange={(n) => pending.current.set(r.key, n)}
-                    onBlur={() => {
-                      const n = pending.current.get(r.key)
-                      pending.current.delete(r.key)
-                      if (n) moveTo(r.key, n)
-                    }}
-                  />
+              {showQty ? (
+                <div className={`${CARD_QTY} pr-2.5`}>
+                  <div className="flex items-center gap-1.5 pt-1.5">
+                    <button type="button" aria-label={`Kéo để đổi thứ tự thẻ số ${i + 1}`} className={HANDLE_QTY} {...reorder.handleProps(i)}>
+                      ≡
+                    </button>
+                    <div className="w-9 shrink-0">
+                      <NumberField
+                        id={`${idPrefix}-pos-${r.key}`}
+                        label={`Số thứ tự của thẻ ${i + 1}`}
+                        hideLabel
+                        inline
+                        className={NUMBER}
+                        value={reorder.displayIndex(i)}
+                        max={rows.length}
+                        onChange={(n) => pending.current.set(r.key, n)}
+                        onBlur={() => {
+                          const n = pending.current.get(r.key)
+                          pending.current.delete(r.key)
+                          if (n) moveTo(r.key, n)
+                        }}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <TextField
+                        ref={(el: HTMLInputElement | null) => {
+                          if (el) inputs.current.set(r.key, el)
+                          else inputs.current.delete(r.key)
+                        }}
+                        id={`${idPrefix}-text-${r.key}`}
+                        label={`Nội dung thẻ ${i + 1}`}
+                        hideLabel
+                        className={`${TEXT_QTY} ${state?.done ? '!text-white/50 line-through' : ''}`}
+                        placeholder={placeholder}
+                        autoComplete="off"
+                        enterKeyHint="done"
+                        maxLength={MAX_TEXT}
+                        value={r.text}
+                        onChange={(e) => onChange(r.key, e.target.value)}
+                        onFocus={() => {
+                          window.clearTimeout(blurTimer.current)
+                          setActive(r.key)
+                        }}
+                        onBlur={() => {
+                          onCommit?.(r.key)
+                          blurTimer.current = window.setTimeout(() => setActive((k) => (k === r.key ? null : k)), BLUR_DELAY)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            e.currentTarget.blur()
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="w-14 shrink-0">
+                      <TextField
+                        id={`${idPrefix}-qty-${r.key}`}
+                        label={`Số lượng thẻ ${i + 1}`}
+                        hideLabel
+                        inputMode="decimal"
+                        autoComplete="off"
+                        enterKeyHint="done"
+                        placeholder="SL"
+                        className={QTY_FIELD}
+                        value={r.qty ?? ''}
+                        onChange={(e) => onQtyChange?.(r.key, filterQtyInput(e.target.value))}
+                        onBlur={() => {
+                          const cleaned = cleanQty(r.qty)
+                          if (cleaned !== (r.qty ?? '')) onQtyChange?.(r.key, cleaned)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            e.currentTarget.blur()
+                          }
+                        }}
+                      />
+                    </div>
+                    {state && (
+                      <span
+                        role="img"
+                        aria-label={state.done ? `Đã xong${state.byName ? ` bởi ${state.byName}` : ''}` : 'Chưa xong'}
+                        title={state.done ? `Đã xong${state.byName ? ` bởi ${state.byName}` : ''}` : 'Chưa xong'}
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${state.done ? 'border-emerald-300 bg-emerald-400' : 'border-white/40'}`}
+                      >
+                        {state.done && <LineIcon icon="save" className="h-4 w-4" />}
+                      </span>
+                    )}
+                  </div>
+                  {/* Dòng đơn vị tính: chiều cao cố định h-7 để mọi thẻ bằng nhau */}
+                  <div className="flex h-7 items-center justify-between gap-2 pb-1 pl-[4.75rem]">
+                    {editingUnit ? (
+                      <input
+                        type="text"
+                        autoFocus
+                        autoComplete="off"
+                        enterKeyHint="done"
+                        aria-label={`Đơn vị tính của thẻ ${i + 1}`}
+                        placeholder="vd: trái, bó, ngàn, con..."
+                        maxLength={MAX_UNIT}
+                        value={r.unit ?? ''}
+                        onChange={(e) => onUnitChange?.(r.key, e.target.value)}
+                        onBlur={() => {
+                          onUnitChange?.(r.key, cleanUnit(r.unit))
+                          setEditingUnitKey(null)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            e.currentTarget.blur()
+                          }
+                        }}
+                        // text-base (16px) tránh Safari iPhone tự phóng to khi focus
+                        className="h-6 min-w-0 flex-1 select-text border-b border-fuchsia-300/80 bg-transparent px-1 text-base leading-6 text-white placeholder-white/40 outline-none"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setEditingUnitKey(r.key)}
+                        className="flex min-w-0 items-center gap-1 text-left text-xs leading-5 text-white/65 transition active:opacity-70"
+                      >
+                        {unitText ? (
+                          <>
+                            <span className="text-white/50">Đơn vị:</span>
+                            <span className="truncate font-semibold text-sky-200">{unitText}</span>
+                            <span className="text-white/35">· sửa</span>
+                          </>
+                        ) : detectingUnits && r.text.trim() ? (
+                          <span className="text-white/45">Đang tìm đơn vị…</span>
+                        ) : qtyFilled ? (
+                          <span className="text-white/50">Đơn vị: tự động khi lưu · sửa</span>
+                        ) : (
+                          <span className="text-white/35">+ Đơn vị</span>
+                        )}
+                      </button>
+                    )}
+                    {!editingUnit && preview && (
+                      <span className="shrink-0 text-xs leading-5 font-semibold text-amber-200">{preview}</span>
+                    )}
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <TextField
-                    ref={(el: HTMLInputElement | null) => {
-                      if (el) inputs.current.set(r.key, el)
-                      else inputs.current.delete(r.key)
-                    }}
-                    id={`${idPrefix}-text-${r.key}`}
-                    label={`Nội dung thẻ ${i + 1}`}
-                    hideLabel
-                    className={`${TEXT} ${state?.done ? '!text-white/50 line-through' : ''}`}
-                    placeholder={placeholder}
-                    autoComplete="off"
-                    enterKeyHint="done"
-                    maxLength={MAX_TEXT}
-                    value={r.text}
-                    onChange={(e) => onChange(r.key, e.target.value)}
-                    onFocus={() => {
-                      window.clearTimeout(blurTimer.current)
-                      setActive(r.key)
-                    }}
-                    onBlur={() => {
-                      onCommit?.(r.key)
-                      blurTimer.current = window.setTimeout(() => setActive((k) => (k === r.key ? null : k)), BLUR_DELAY)
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        e.currentTarget.blur()
-                      }
-                    }}
-                  />
+              ) : (
+                <div className={`${CARD} gap-2 pr-3`}>
+                  <button type="button" aria-label={`Kéo để đổi thứ tự thẻ số ${i + 1}`} className={HANDLE} {...reorder.handleProps(i)}>
+                    ≡
+                  </button>
+                  <div className="w-12 shrink-0">
+                    <NumberField
+                      id={`${idPrefix}-pos-${r.key}`}
+                      label={`Số thứ tự của thẻ ${i + 1}`}
+                      hideLabel
+                      inline
+                      className={NUMBER}
+                      value={reorder.displayIndex(i)}
+                      max={rows.length}
+                      onChange={(n) => pending.current.set(r.key, n)}
+                      onBlur={() => {
+                        const n = pending.current.get(r.key)
+                        pending.current.delete(r.key)
+                        if (n) moveTo(r.key, n)
+                      }}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <TextField
+                      ref={(el: HTMLInputElement | null) => {
+                        if (el) inputs.current.set(r.key, el)
+                        else inputs.current.delete(r.key)
+                      }}
+                      id={`${idPrefix}-text-${r.key}`}
+                      label={`Nội dung thẻ ${i + 1}`}
+                      hideLabel
+                      className={`${TEXT} ${state?.done ? '!text-white/50 line-through' : ''}`}
+                      placeholder={placeholder}
+                      autoComplete="off"
+                      enterKeyHint="done"
+                      maxLength={MAX_TEXT}
+                      value={r.text}
+                      onChange={(e) => onChange(r.key, e.target.value)}
+                      onFocus={() => {
+                        window.clearTimeout(blurTimer.current)
+                        setActive(r.key)
+                      }}
+                      onBlur={() => {
+                        onCommit?.(r.key)
+                        blurTimer.current = window.setTimeout(() => setActive((k) => (k === r.key ? null : k)), BLUR_DELAY)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          e.currentTarget.blur()
+                        }
+                      }}
+                    />
+                  </div>
+                  {/* Trạng thái của thẻ: vòng xanh có dấu check = đã xong, vòng rỗng = chưa xong */}
+                  {state && (
+                    <span
+                      role="img"
+                      aria-label={state.done ? `Đã xong${state.byName ? ` bởi ${state.byName}` : ''}` : 'Chưa xong'}
+                      title={state.done ? `Đã xong${state.byName ? ` bởi ${state.byName}` : ''}` : 'Chưa xong'}
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${state.done ? 'border-emerald-300 bg-emerald-400' : 'border-white/40'}`}
+                    >
+                      {state.done && <LineIcon icon="save" className="h-4 w-4" />}
+                    </span>
+                  )}
                 </div>
-                {/* Trạng thái của thẻ: vòng xanh có dấu check = đã xong, vòng rỗng = chưa xong */}
-                {state && (
-                  <span
-                    role="img"
-                    aria-label={state.done ? `Đã xong${state.byName ? ` bởi ${state.byName}` : ''}` : 'Chưa xong'}
-                    title={state.done ? `Đã xong${state.byName ? ` bởi ${state.byName}` : ''}` : 'Chưa xong'}
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${state.done ? 'border-emerald-300 bg-emerald-400' : 'border-white/40'}`}
-                  >
-                    {state.done && <LineIcon icon="save" className="h-4 w-4" />}
-                  </span>
-                )}
-              </div>
+              )}
             </SwipeActions>
             {/* Gợi ý từ các thẻ đã từng nhập (theo thứ tự ưu tiên ở màn hình Thẻ ghi chú) */}
             {tips.length > 0 && (
-              <div className="space-y-1 pt-1 pr-3 pl-[5.5rem]">
+              <div className={`space-y-1 pt-1 pr-3 ${showQty ? 'pl-[4.75rem]' : 'pl-[5.5rem]'}`}>
                 {tips.map((t) => (
                   <button
-                    key={t}
+                    key={t.text}
                     type="button"
                     onClick={() => {
-                      onChange(r.key, t)
+                      if (onPickSuggest) onPickSuggest(r.key, t)
+                      else onChange(r.key, t.text)
                       setActive(null)
                     }}
                     className="flex h-9 w-full items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-3 text-left text-sm transition active:scale-[0.98]"
                   >
                     <span className="text-white/50">↳</span>
-                    <span className="min-w-0 flex-1 truncate">{t}</span>
+                    <span className="min-w-0 flex-1 truncate">{t.text}</span>
+                    {t.unit && <span className="shrink-0 text-xs text-sky-200/80">{t.unit}</span>}
                   </button>
                 ))}
               </div>
@@ -339,22 +512,40 @@ export function TrashButton({ onDelete, what = 'thẻ' }: { onDelete: () => void
   )
 }
 
-// Skeleton của danh sách thẻ (cùng chiều cao hàng)
-export function EditableListSkeleton({ rows = 5 }: { rows?: number }) {
+// Skeleton của danh sách thẻ (cùng chiều cao hàng với giao diện thật)
+export function EditableListSkeleton({ rows = 5, showQty }: { rows?: number; showQty?: boolean }) {
   return (
     <div className={LIST_CARDS_GAP}>
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className={`${CARD} gap-2 pr-3`}>
-          <div className="flex w-8 shrink-0 justify-center">
-            <Skeleton className="h-4 w-4 rounded-md" />
+      {Array.from({ length: rows }, (_, i) =>
+        showQty ? (
+          <div key={i} className={`${CARD_QTY} pr-2.5`}>
+            <div className="flex items-center gap-1.5 pt-1.5">
+              <div className="flex w-7 shrink-0 justify-center">
+                <Skeleton className="h-4 w-4 rounded-md" />
+              </div>
+              <div className={`${SIZE.control} flex w-9 shrink-0 items-center justify-center`}>
+                <Skeleton className="h-4 w-5 rounded-md" />
+              </div>
+              <Skeleton className={`${SIZE.control} min-w-0 flex-1`} />
+              <Skeleton className={`${SIZE.control} w-14 shrink-0`} />
+            </div>
+            <div className="flex h-7 items-center pb-1 pl-[4.75rem]">
+              <Skeleton className="h-3 w-24 rounded-md" />
+            </div>
           </div>
-          {/* Ô số thứ tự trên thẻ khi chưa nhấn chỉ là 1 con số */}
-          <div className={`${SIZE.control} flex w-12 shrink-0 items-center justify-center`}>
-            <Skeleton className="h-4 w-5 rounded-md" />
+        ) : (
+          <div key={i} className={`${CARD} gap-2 pr-3`}>
+            <div className="flex w-8 shrink-0 justify-center">
+              <Skeleton className="h-4 w-4 rounded-md" />
+            </div>
+            {/* Ô số thứ tự trên thẻ khi chưa nhấn chỉ là 1 con số */}
+            <div className={`${SIZE.control} flex w-12 shrink-0 items-center justify-center`}>
+              <Skeleton className="h-4 w-5 rounded-md" />
+            </div>
+            <Skeleton className={`${SIZE.control} min-w-0 flex-1`} />
           </div>
-          <Skeleton className={`${SIZE.control} min-w-0 flex-1`} />
-        </div>
-      ))}
+        ),
+      )}
     </div>
   )
 }

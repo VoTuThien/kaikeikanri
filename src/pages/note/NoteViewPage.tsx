@@ -17,7 +17,8 @@ import { CARD, LIST_CLASS, noteTime } from './components'
 import { TextField } from '../../components/ui/TextField'
 import { addItemMoney, addNoteItem, setItemDone } from './data/api'
 import { useNote } from './data/NoteContext'
-import { itemMemo, MAX_TEXT, moneyTotal, noteTitle, type Note, type NoteItem, type NoteMoney } from './data/types'
+import { cardUnitMap, cleanQty, filterQtyInput, itemLabel, itemMemo, itemQtyLabel, MAX_TEXT, moneyTotal, noteTitle, sameKey, type Note, type NoteItem, type NoteMoney } from './data/types'
+import { detectUnits } from '../../lib/gemini'
 import { submitForm, useUnsavedChanges } from '../../components/UnsavedGuard'
 import { ALL_MEMBERS } from '../../lib/notifications'
 
@@ -81,10 +82,11 @@ function NoteView({ note, readOnly }: { note: Note; readOnly: boolean }) {
   // Đang thêm thẻ mới vào cuối ghi chú (người nhận, vd phát sinh khoản nạp / rút chưa có trong ghi chú)
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState('')
+  const [draftQty, setDraftQty] = useState('')
   // Ô nạp / rút đang mở đã nhập số tiền mà chưa lưu
   const [moneyDirty, setMoneyDirty] = useState(false)
   // Có thông tin chưa lưu: chấm đỏ trên nút lưu, rời màn hình thì hỏi lại (UnsavedGuard)
-  const draftDirty = adding && draft.trim() !== ''
+  const draftDirty = adding && (draft.trim() !== '' || draftQty.trim() !== '')
   const dirty = draftDirty || (!!openId && moneyDirty)
   useUnsavedChanges(dirty && !saving, () => submitForm(draftDirty ? ADD_FORM_ID : FORM_ID))
 
@@ -92,12 +94,25 @@ function NoteView({ note, readOnly }: { note: Note; readOnly: boolean }) {
     e.preventDefault()
     const text = draft.trim().replace(/\s+/g, ' ')
     if (!text) return setError('Vui lòng nhập nội dung.')
+    const qty = cleanQty(draftQty)
     setError('')
     setSaving(true)
     try {
-      const id = await addNoteItem(note.id, text, actor, cards)
+      // Nếu có nhập số lượng: tra đơn vị đã nhớ trong Thẻ ghi chú trước; chưa có thì gọi Gemini 1 lần trước khi lưu
+      let unit = qty ? (cardUnitMap(cards).get(sameKey(text)) ?? '') : ''
+      if (qty && !unit) {
+        const aiUnits = await detectUnits([{ text, qty }])
+        unit = aiUnits[sameKey(text)] ?? ''
+      }
+      const id = await addNoteItem(
+        note.id,
+        { text, ...(qty ? { qty } : {}), ...(unit ? { unit } : {}) },
+        actor,
+        cards,
+      )
       setAdding(false)
       setDraft('')
+      setDraftQty('')
       // Mở luôn ô nạp / rút của thẻ vừa thêm
       setOpenId(id)
     } catch (err) {
@@ -180,7 +195,22 @@ function NoteView({ note, readOnly }: { note: Note; readOnly: boolean }) {
                     {i + 1}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className={`block truncate text-sm leading-5 font-semibold ${isDone(item) ? 'text-white/50 line-through' : ''}`}>{item.text}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className={`min-w-0 truncate text-sm leading-5 font-semibold ${isDone(item) ? 'text-white/50 line-through' : ''}`}>
+                        {item.text}
+                      </span>
+                      {itemQtyLabel(item) && (
+                        <span
+                          className={`shrink-0 border px-1.5 py-0.5 text-xs leading-4 font-semibold ${
+                            isDone(item)
+                              ? 'border-white/15 bg-white/5 text-white/40 line-through'
+                              : 'border-amber-200/40 bg-amber-400/20 text-amber-100'
+                          }`}
+                        >
+                          {itemQtyLabel(item)}
+                        </span>
+                      )}
+                    </span>
                     {marks[item.id] ? (
                       // Vừa bấm: đếm ngược, chưa cho bấm lại
                       <span className="block truncate text-xs leading-5 text-amber-200">
@@ -196,7 +226,7 @@ function NoteView({ note, readOnly }: { note: Note; readOnly: boolean }) {
                   type="button"
                   role="checkbox"
                   aria-checked={isDone(item)}
-                  aria-label={`Đã làm xong: ${item.text}`}
+                  aria-label={`Đã làm xong: ${itemLabel(item)}`}
                   aria-readonly={readOnly}
                   disabled={readOnly || !!marks[item.id]}
                   onClick={() => toggleDone(item)}
@@ -219,9 +249,9 @@ function NoteView({ note, readOnly }: { note: Note; readOnly: boolean }) {
                 (readOnly ? <ItemMoneyHistory item={item} /> : <ItemMoneyForm key={item.id} note={note} item={item} onSaving={setSaving} onDirty={setMoneyDirty} />)}
             </div>
           ))}
-          {/* Thẻ mới đang nhập (thêm vào cuối ghi chú) */}
+          {/* Thẻ mới đang nhập (thêm vào cuối ghi chú, có ô SL tuỳ chọn) */}
           {adding && (
-            <form id={ADD_FORM_ID} onSubmit={handleAdd} className={`${LIST_CARD} ${SIZE.row} flex items-center gap-3 pr-3 pl-4`} noValidate>
+            <form id={ADD_FORM_ID} onSubmit={handleAdd} className={`${LIST_CARD} ${SIZE.row} flex items-center gap-2 pr-3 pl-3`} noValidate>
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-dashed border-white/40 text-sm font-bold tabular-nums">
                 {note.items.length + 1}
               </span>
@@ -233,10 +263,25 @@ function NoteView({ note, readOnly }: { note: Note; readOnly: boolean }) {
                   autoFocus
                   autoComplete="off"
                   enterKeyHint="done"
+                  className="!px-2.5"
                   maxLength={MAX_TEXT}
-                  placeholder="Nội dung mới, vd: Mua pin"
+                  placeholder="Nội dung mới, vd: Bí đao"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
+                />
+              </div>
+              <div className="w-14 shrink-0">
+                <TextField
+                  id="note-add-qty"
+                  label="Số lượng"
+                  hideLabel
+                  inputMode="decimal"
+                  autoComplete="off"
+                  enterKeyHint="done"
+                  className="!px-1 !text-center"
+                  placeholder="SL"
+                  value={draftQty}
+                  onChange={(e) => setDraftQty(filterQtyInput(e.target.value))}
                 />
               </div>
             </form>
@@ -256,6 +301,7 @@ function NoteView({ note, readOnly }: { note: Note; readOnly: boolean }) {
                 onClick={() => {
                   setAdding(false)
                   setDraft('')
+                  setDraftQty('')
                   setError('')
                 }}
               />
@@ -274,7 +320,7 @@ function NoteView({ note, readOnly }: { note: Note; readOnly: boolean }) {
                   setAdding(true)
                 }}
               />
-              {open && <Fab type="submit" form={FORM_ID} icon="save" label={`Lưu nạp / rút cho "${open.text}"`} loading={saving} dirty={moneyDirty} />}
+              {open && <Fab type="submit" form={FORM_ID} icon="save" label={`Lưu nạp / rút cho "${itemLabel(open)}"`} loading={saving} dirty={moneyDirty} />}
             </>
           )}
         </FabGroup>

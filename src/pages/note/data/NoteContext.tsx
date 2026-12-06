@@ -26,7 +26,13 @@ const OPTS = { serverTimestamps: 'estimate' } as const
 const toDate = (v: unknown) => (v ? (v as Timestamp).toDate() : null)
 
 function toCard(id: string, d: DocumentData): NoteCard {
-  return { id, text: d.text ?? '', position: d.position ?? Number.MAX_SAFE_INTEGER, createdAt: toDate(d.createdAt) }
+  return {
+    id,
+    text: d.text ?? '',
+    ...(d.unit ? { unit: String(d.unit) } : {}),
+    position: d.position ?? Number.MAX_SAFE_INTEGER,
+    createdAt: toDate(d.createdAt),
+  }
 }
 
 // Xếp thẻ theo số thứ tự (trùng số thì theo lúc tạo), rồi đánh lại 1, 2, 3... cho liên tục
@@ -40,6 +46,8 @@ function toNote(id: string, d: DocumentData): Note {
   const items = uniqueItemIds(((d.items ?? []) as Partial<NoteItem>[]).map((i, n) => ({
     id: i.id ?? `i${n + 1}`,
     text: i.text ?? '',
+    ...(i.qty ? { qty: String(i.qty) } : {}),
+    ...(i.unit ? { unit: String(i.unit) } : {}),
     done: !!i.done,
     doneByName: i.doneByName ?? '',
     money: ((i.money ?? []) as (Omit<NoteMoney, 'at'> & { at?: unknown })[]).map((m) => ({ ...m, at: toDate(m.at) ?? new Date(0) })),

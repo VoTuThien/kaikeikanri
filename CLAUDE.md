@@ -79,17 +79,18 @@ Chỉ thành viên trong cùng gia đình mới xem / sửa được; Security R
   **Chủ gia đình không rời được gia đình mình tạo** (Rules cũng chặn).
   **Chạm 1 thành viên** trong danh sách (mọi người, kể cả không phải chủ gia đình) → mở **`/profile/:uid`: màn hình Thông tin cá nhân ở chế độ CHỈ XEM**
   (tiêu đề "Thông tin thành viên", ô nhập khoá `readOnly`, `Segmented disabled`, không chọn ảnh, không có FAB lưu; ‹ quay lại Quản lý gia đình). Chạm chính mình thì mở `/profile` (sửa được).
-- **Bot Zalo báo tin ghi chú vào nhóm Zalo của gia đình** (`/family/zalo-bot`, `ZaloBotPage`, mở bằng FAB bánh răng (`settings`) ở Quản lý gia đình; **CHỈ chủ gia đình**):
-  ô **Token bot** + **ID nhóm Zalo** (kiểu mật khẩu; đã lưu thì chỉ hiện `********`, KHÔNG BAO GIỜ điền lại giá trị đã lưu; nhập mới để đổi, để trống là giữ nguyên),
-  "Gửi tin báo ghi chú" (bật / tắt), **"Ẩn nội dung ghi chú gửi riêng"** (tin chỉ còn tên + số nội dung; ghi chú chung vẫn ghi rõ), nút "Gửi tin thử".
-  **KHÔNG có máy chủ / Cloud Functions (người dùng chọn, không nâng gói Blaze): tin gửi THẲNG TỪ ĐIỆN THOẠI** của người thao tác (`src/lib/zaloBot.ts`):
-  cấu hình ở `families/{familyId}/botConfig/zalo` (Rules: thành viên đọc được — máy ai thao tác thì máy đó cần token để gửi —, chỉ chủ gia đình ghi; token chỉ được giấu trên giao diện).
-  **API Zalo Bot không có header CORS** → app gửi `fetch` `mode: 'no-cors'` (form-urlencoded) kiểu "gửi rồi thôi": **không biết thành công hay lỗi**, không kiểm tra được token;
-  mất mạng thì tin bị mất. **ID nhóm lấy bằng script trên máy tính `npm run zalo-find-group`** (`scripts/zalo-find-group.mjs`: dán token → nhắn @bot trong nhóm → script in ID).
-  Các hàm ghi chú (`src/pages/note/data/api.ts`) gom sự kiện `BotEvent` trong lúc ghi (transaction chạy lại thì xoá làm lại), ghi xong mới `sendBotEvents` (không chờ, lỗi thì bỏ qua); soạn tin ở `compose` (cắt ở 2000 ký tự).
-  **Báo khi**: tạo ghi chú, **lưu ở form Sửa** (đổi tên / người nhận / thêm / bỏ / sửa nội dung), người nhận **thêm nội dung** ở Xem ghi chú, **ghi chú hoàn thành** (thẻ cuối cùng được đánh dấu xong, 1 tin),
-  **xoá**, tạo ghi chú mới từ nội dung chưa xong, **gộp** (1 tin "chuyển n nội dung…", ghi chú nguồn hết nội dung thì ghi "đã được xoá"). **Không báo**: tick từng thẻ, nạp / rút, đổi thứ tự,
-  **ghi chú tự ghi cho mình**. Thêm thao tác ghi chú mới cần báo thì thêm loại vào `BotEvent` + `compose`.
+- **Cài đặt gia đình** (`/family/settings`, `FamilySettingsPage`, mở bằng FAB bánh răng (`settings`) ở Quản lý gia đình; **CHỈ chủ gia đình**; `/family/zalo-bot` tự chuyển hướng về `/family/settings`):
+  dùng `Segmented` chia tab (hiện có **Bot Zalo** và **Gemini AI**, dễ mở rộng thêm cấu hình khác mà vẫn gọn trong 1 màn hình iPhone 11/12 không cuộn trang). Mọi khoá bí mật đã lưu chỉ hiện `********` (KHÔNG BAO GIỜ điền lại giá trị đã lưu; nhập mới để đổi, để trống là giữ nguyên):
+  - **Bot Zalo** (`families/{familyId}/botConfig/zalo`, `src/lib/zaloBot.ts`): ô **Token bot** + **ID nhóm Zalo**, "Gửi tin báo ghi chú" (bật / tắt), **"Ẩn nội dung ghi chú gửi riêng"** (tin chỉ còn tên + số nội dung; ghi chú chung vẫn ghi rõ), nút "Gửi tin thử".
+    **KHÔNG có máy chủ / Cloud Functions (người dùng chọn, không nâng gói Blaze): tin gửi THẲNG TỪ ĐIỆN THOẠI** của người thao tác (Rules `botConfig/{id}`: thành viên đọc được, chỉ chủ gia đình ghi).
+    **API Zalo Bot không có header CORS** → app gửi `fetch` `mode: 'no-cors'` (form-urlencoded) kiểu "gửi rồi thôi": **không biết thành công hay lỗi**, không kiểm tra được token;
+    mất mạng thì tin bị mất. **ID nhóm lấy bằng script trên máy tính `npm run zalo-find-group`** (`scripts/zalo-find-group.mjs`: dán token → nhắn @bot trong nhóm → script in ID).
+    Các hàm ghi chú (`src/pages/note/data/api.ts`) gom sự kiện `BotEvent` trong lúc ghi (transaction chạy lại thì xoá làm lại), ghi xong mới `sendBotEvents` (không chờ, lỗi thì bỏ qua); soạn tin ở `compose` (cắt ở 2000 ký tự).
+    **Báo khi**: tạo ghi chú, **lưu ở form Sửa** (đổi tên / người nhận / thêm / bỏ / sửa nội dung hoặc số lượng / đơn vị), người nhận **thêm nội dung** ở Xem ghi chú, **ghi chú hoàn thành** (thẻ cuối cùng được đánh dấu xong, 1 tin),
+    **xoá**, tạo ghi chú mới từ nội dung chưa xong, **gộp** (1 tin "chuyển n nội dung…", ghi chú nguồn hết nội dung thì ghi "đã được xoá"). **Không báo**: tick từng thẻ, nạp / rút, đổi thứ tự,
+    **ghi chú tự ghi cho mình**. Thêm thao tác ghi chú mới cần báo thì thêm loại vào `BotEvent` + `compose`.
+  - **Gemini AI** (`families/{familyId}/botConfig/gemini`, `src/lib/gemini.ts`): bật / tắt "Tự động xác định đơn vị tính", ô **API Key Gemini** (miễn phí từ Google AI Studio), nút **"Kiểm tra kết nối"** (Gemini REST API có CORS nên kiểm tra được thật).
+    Gọi thẳng bằng `fetch` + `AbortController` timeout 7s (tương thích iOS 15.1), luôn gom nhiều sản phẩm vào **1 request duy nhất** (`detectUnits`) và fallback an toàn (lỗi / mất mạng / chưa cấu hình không bao giờ chặn lưu ghi chú).
 - Code: `src/contexts/FamilyContext.tsx` (danh sách gia đình, gia đình đang chọn, yêu cầu realtime), `src/pages/family/`,
   `src/lib/family.ts` (`familyCol(name)` = collection của gia đình đang chọn). Layout của mỗi app con dùng `useAppScope()`:
   chưa chọn gia đình thì về màn hình chính; Provider của app con tạo lại khi đổi gia đình.
@@ -411,11 +412,15 @@ Code: `src/pages/note/` (`components.tsx`: `NoteLayout`, `MemberPicker`, `Editab
   **Thanh tiêu đề có avatar người nhận (`MemberPicker`, giống bước 1), chạm để ĐỔI NGƯỜI NHẬN — cả khi sửa**: bấm FAB lưu thì ghi chú chuyển sang người mới
   (`updateNote` có `oldIds`: ghi `toUid` / `toName` mới, chèn vào danh sách người mới — mặc định đứng cuối, đánh số lại danh sách người cũ; thẻ giữ trạng thái đã xong;
   thông báo `note_{id}` chuyển cho người nhận mới, đổi thành tự ghi cho mình thì xoá thông báo). Tạo từ nội dung chưa xong (`?from=`) thì không đổi người nhận. Sửa thì thẻ cũ **giữ trạng thái đã xong** (`updateNote`), thẻ mới chưa xong.
-  Danh sách thẻ `EditableList` (thẻ tách rời, cuộn trong vùng danh sách): mỗi thẻ 1 hàng **[≡ kéo lên / xuống] [số thứ tự `NumberField inline`, xem mục 14] [ô nhập nội dung trực tiếp]**;
+  Danh sách thẻ `EditableList` (thẻ tách rời, cuộn trong vùng danh sách): ở Tạo / Sửa ghi chú (`showQty`) mỗi thẻ cao đồng nhất (`h-[5.5rem]`) gồm **[≡ kéo lên / xuống] [STT `NumberField inline`] [ô tên sản phẩm] [ô SL nhỏ (`inputMode="decimal"`, bỏ trống được)]** và dòng phụ cố định **Đơn vị tính** (chạm để sửa trực tiếp, hiện sẵn kết quả vd `2 trái`, `50 ngàn`);
   số thứ tự = mức độ ưu tiên (sửa số rồi rời ô thì thẻ chuyển tới vị trí đó); **trượt thẻ sang trái** hiện thùng rác (chạm 2 lần mới xoá, giống Tra cứu).
   FAB [+ thêm thẻ] [gửi / lưu]: thẻ mới thêm vào cuối, **số thứ tự = tổng số thẻ tính cả thẻ mới**. **Đang gõ thì gợi ý** ngay dưới thẻ từ các Thẻ ghi chú
-  (chứa chữ đang gõ, không phân biệt dấu / hoa thường `foldKey`, theo thứ tự ưu tiên, tối đa 4; chưa gõ thì gợi ý các thẻ đầu; bỏ thẻ đã có trong ghi chú).
-  Gửi / lưu: bỏ thẻ trống / trùng, ghi chú (chèn đúng số thứ tự, đánh số lại các ghi chú khác của người nhận) + **thẻ có nội dung mới được lưu vào Thẻ ghi chú** (thêm cuối danh sách) cùng 1 batch (`createNote` / `updateNote`).
+  (chứa chữ đang gõ, không phân biệt dấu / hoa thường `foldKey`, theo thứ tự ưu tiên, tối đa 4, kèm đơn vị đã nhớ nếu có; chọn gợi ý điền luôn đơn vị).
+  **Tự động xác định đơn vị tính bằng Gemini AI + cache trong `noteCards`**:
+  - Chuyển từ **Thực đơn ăn dặm** (`prefill.detectUnits = true`): điền ngay đơn vị đã có trong `noteCards`, gọi Gemini **1 lần duy nhất** ngay khi mở màn hình cho toàn bộ nguyên liệu chưa có đơn vị (kể cả khi chưa nhập số lượng).
+  - Tạo / Sửa trực tiếp: khi bấm Lưu, chỉ gom các mục **có nhập số lượng (> 0) nhưng chưa có đơn vị** (sau khi tra `noteCards`) gọi Gemini **1 lần duy nhất** trước khi ghi Firestore.
+  - Gửi / lưu: bỏ thẻ trống / trùng, ghi chú (chèn đúng số thứ tự, đánh số lại các ghi chú khác của người nhận) + lưu thẻ mới và cập nhật `unit` đã học vào Thẻ ghi chú (`syncCards`) cùng 1 batch / transaction.
+  - Gộp ghi chú (`mergeIntoNote`): thẻ trùng tên cùng đơn vị tự cộng dồn số lượng (`mergeQtyUnit`).
   **Khi sửa, mỗi thẻ hiện trạng thái** (vòng xanh có dấu check = đã xong, nội dung gạch ngang; vòng rỗng = chưa xong; prop `status` của `EditableList`).
   **FAB [nhân bản] "Tạo ghi chú mới từ nội dung chưa hoàn thành"** (chỉ hiện khi ghi chú có cả thẻ đã xong và chưa xong; đang có thay đổi chưa lưu thì báo lưu trước):
   mở `/note/sent/new?from=id`, danh sách điền sẵn các thẻ chưa xong; lưu bằng `moveItemsToNewNote` (1 transaction): các thẻ còn trong form được **chuyển** sang ghi chú mới
@@ -440,8 +445,8 @@ Code: `src/pages/note/` (`components.tsx`: `NoteLayout`, `MemberPicker`, `Editab
   (có `noteId`, `noteItemId`), cập nhật số dư (rút quá số dư thì báo lỗi), thêm lần nạp / rút vào `money` của thẻ. Dòng phụ của thẻ hiện tổng đã nạp / rút,
   ô đang mở liệt kê từng lần. Danh sách quỹ dùng `useFundList` (chung nhớ tạm với app Quỹ).
   **Người nhận thêm được nội dung mới** ngay ở đây (vd phát sinh khoản nạp / rút chưa có trong ghi chú): FAB [+] (có thẻ đang mở nạp / rút thì
-  FAB là [+] [lưu]) → thẻ nhập mới ở cuối danh sách, FAB thành [huỷ] [lưu]; lưu bằng `addNoteItem` (transaction: thêm cuối `items`, trùng nội dung thì báo lỗi,
-  cập nhật thông báo "Hoàn thành" → "Chưa xong", nội dung mới lưu vào Thẻ ghi chú) rồi **mở luôn ô nạp / rút của thẻ vừa thêm**.
+  FAB là [+] [lưu]) → thẻ nhập mới ở cuối danh sách (gồm ô nội dung + ô `SL` nhỏ tuỳ chọn), FAB thành [huỷ] [lưu]; nếu có nhập số lượng thì tra `noteCards` hoặc gọi Gemini 1 lần tìm đơn vị tính trước khi lưu bằng `addNoteItem` (transaction: thêm cuối `items`, trùng nội dung thì báo lỗi,
+  cập nhật thông báo "Hoàn thành" → "Chưa xong", lưu thẻ & đơn vị vào Thẻ ghi chú) rồi **mở luôn ô nạp / rút của thẻ vừa thêm**. Thẻ có số lượng hiển thị nhãn `qty unit` (vd `2 trái`, `50 ngàn`) nổi bật bên cạnh tên.
   **Bước 1 có 3 tab** (`Segmented` dưới tiêu đề, lưu trên URL `?tab=all|sent`): **"Gửi cho mình"** (như trên), **"Cả nhà"** = ghi chú chung (`shared` trong `NoteContext`,
   thao tác giống "Gửi cho mình": kéo / xoá / mở ra đánh dấu xong, nạp / rút; FAB + tạo ghi chú chung) và **"Mình đã gửi"** = ghi chú mình gửi cho
   **thành viên khác** (`sent` trong `NoteContext`, `useNotesFrom`: `fromUid` = mình, bỏ ghi chú tự ghi và ghi chú chung; mới nhất trước), danh sách `SentNoteList`
@@ -451,12 +456,12 @@ Code: `src/pages/note/` (`components.tsx`: `NoteLayout`, `MemberPicker`, `Editab
 - [x] Cài đặt (`/note/settings`): **quỹ mặc định** khi nạp / rút ở Xem ghi chú, chọn là lưu ngay.
 
 Dữ liệu Firestore (xem `src/pages/note/data/api.ts`), thuộc gia đình đang chọn:
-- `families/{familyId}/notes/{noteId}`: ghi chú (`name`, `position` = số thứ tự trong các ghi chú của người nhận, `toUid`, `toName`, `fromUid`, `fromName`, `createdAt`, `items` = mảng thẻ theo thứ tự ưu tiên `{ id, text, done, doneByName, money }`;
+- `families/{familyId}/notes/{noteId}`: ghi chú (`name`, `position` = số thứ tự trong các ghi chú của người nhận, `toUid`, `toName`, `fromUid`, `fromName`, `createdAt`, `items` = mảng thẻ theo thứ tự ưu tiên `{ id, text, qty?, unit?, done, doneByName, money }`;
   `money` = các lần nạp / rút của riêng thẻ `{ type, amount, fundId, fundName, txId, byName, at }`)
   **`id` của thẻ phải DUY NHẤT trong ghi chú** (là key khi vẽ danh sách, khi xoá / đánh dấu xong / nạp rút): thẻ mới dùng `newItemId()` (ngẫu nhiên);
   ghi chú cũ đánh id "i1", "i2"… nên gộp nội dung có thể trùng → mọi chỗ đọc thẻ (`toNote` và các transaction trong `data/api.ts`) đều qua `uniqueItemIds`
   (đổi id trùng thành "<id>_<vị trí>", ghi lại là sửa luôn dữ liệu); `mergeIntoNote` cấp id mới cho thẻ chuyển sang nếu trùng id thẻ đã có.
-- `families/{familyId}/noteCards/{cardId}`: thẻ ghi chú đã từng nhập (`text`, `position` 1..n = thứ tự ưu tiên gợi ý), không trùng nội dung
+- `families/{familyId}/noteCards/{cardId}`: thẻ ghi chú đã từng nhập (`text`, `unit?` = đơn vị tính đã nhớ, `position` 1..n = thứ tự ưu tiên gợi ý), không trùng nội dung
 - `users/{uid}/settings/note`: `{ defaultFundId }`, RIÊNG từng tài khoản
 
 ### App Vườn mây (`/garden`) — game trồng cây

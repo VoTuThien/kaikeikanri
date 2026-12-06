@@ -15,10 +15,11 @@ import { SIZE } from '../../components/ui/sizes'
 import { useFamily } from '../../contexts/FamilyContext'
 import type { Member } from '../family/data/api'
 import { useMembers } from '../family/data/useMembers'
-import { ALL_MEMBER, EditableList, EditableListSkeleton, LIST_CLASS, MemberPicker, MemberPickerSkeleton, recipientLabel, type EditRow } from './components'
+import { ALL_MEMBER, EditableList, EditableListSkeleton, LIST_CLASS, MemberPicker, MemberPickerSkeleton, recipientLabel, type EditRow, type SuggestItem } from './components'
 import { createNote, mergeIntoNote, moveItemsToNewNote, updateNote } from './data/api'
 import { useNote, useNoteDoc, useNotesTo } from './data/NoteContext'
-import { foldKey, MAX_TEXT, noteTitle, sameKey, type Note, type NoteItem } from './data/types'
+import { cardUnitMap, cleanQty, cleanUnit, foldKey, hasQty, MAX_TEXT, noteText, noteTitle, sameKey, type Note, type NoteItem } from './data/types'
+import { detectUnits } from '../../lib/gemini'
 import { useChanged, useUnsavedChanges } from '../../components/UnsavedGuard'
 
 // Tạo ghi chú (bước 2): nội dung bên trong 1 ghi chú — tạo mới (/note/sent/new?to=uid) hoặc sửa (/note/sent/:id).
@@ -103,7 +104,11 @@ function NoteForm({
   const isNew = !note
   // Điền sẵn từ màn hình khác (chỉ khi tạo mới, không phải tạo từ ghi chú khác)
   const location = useLocation()
-  const prefill = isNew && !source ? ((location.state as { prefill?: { name?: string; texts?: string[]; returnTo?: string } } | null)?.prefill ?? null) : null
+  const prefill = isNew && !source
+    ? ((location.state as { prefill?: { name?: string; texts?: string[]; detectUnits?: boolean; returnTo?: string } } | null)?.prefill ?? null)
+    : null
+  // Bản đồ đơn vị đã nhớ trong Thẻ ghi chú (dùng ngay khỏi gọi AI lại)
+  const unitByKey = cardUnitMap(cards)
   // Người nhận lúc mở: sửa thì theo ghi chú; tạo mới thì theo người đang chọn ở danh sách (?to=), không có thì chính mình
   // Mặc định là "Cả gia đình" (ghi chú chung)
   const allMembers = [ALL_MEMBER, ...members]
@@ -122,15 +127,48 @@ function NoteForm({
   const [position, setPosition] = useState<number | null>(null)
   // Sửa: các thẻ của ghi chú; tạo từ ghi chú khác: các thẻ chưa xong của ghi chú đó (key = id thẻ cũ, lúc lưu sẽ chuyển sang)
   const [rows, setRows] = useState<EditRow[]>(() => {
-    if (prefill?.texts?.length) return prefill.texts.map((text) => ({ key: newKey(), text }))
+    if (prefill?.texts?.length) {
+      return prefill.texts.map((text) => ({ key: newKey(), text, qty: '', unit: unitByKey.get(sameKey(text)) ?? '' }))
+    }
     const initial = note ? note.items : (source?.items.filter((i) => !i.done) ?? [])
-    return initial.length > 0 ? initial.map((i) => ({ key: i.id, text: i.text })) : emptyRows()
+    return initial.length > 0
+      ? initial.map((i) => ({ key: i.id, text: i.text, qty: i.qty ?? '', unit: i.unit ?? '' }))
+      : emptyRows()
   })
+  const [detectingUnits, setDetectingUnits] = useState(false)
   const [focusKey, setFocusKey] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  // Khi chuyển từ Thực đơn ăn dặm sang: gọi Gemini 1 lần duy nhất ngay từ đầu cho toàn bộ nguyên liệu chưa có đơn vị trong cache
+  const prefillStarted = useRef(false)
+  useEffect(() => {
+    if (!prefill?.detectUnits || !prefill.texts?.length || prefillStarted.current) return
+    prefillStarted.current = true
+    const missing = prefill.texts.filter((t) => !unitByKey.has(sameKey(t)))
+    if (missing.length === 0) return
+    let alive = true
+    setDetectingUnits(true)
+    detectUnits(missing.map((text) => ({ text })))
+      .then((found) => {
+        if (!alive || Object.keys(found).length === 0) return
+        setRows((list) =>
+          list.map((r) => {
+            if (cleanUnit(r.unit)) return r
+            const u = found[sameKey(r.text)]
+            return u ? { ...r, unit: u } : r
+          }),
+        )
+      })
+      .finally(() => {
+        if (alive) setDetectingUnits(false)
+      })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // Có thay đổi chưa lưu: chấm đỏ trên nút lưu, rời màn hình thì hỏi lại (UnsavedGuard); Lưu ở hộp thoại = bấm nút lưu
-  const dirty = useChanged({ name, position, toUid, rows: rows.map((r) => [r.key, r.text]) }) || !!prefill
+  const dirty = useChanged({ name, position, toUid, rows: rows.map((r) => [r.key, r.text, r.qty ?? '', r.unit ?? '']) }) || !!prefill
   const leave = useUnsavedChanges(dirty && !saving, () => void save())
 
   // Các ghi chú hiện có của người nhận đang chọn: tạo mới / chuyển sang người khác thì tổng số tính cả ghi chú này (mặc định đứng cuối)
@@ -153,13 +191,30 @@ function NoteForm({
   }
 
   // Gợi ý: thẻ đã từng nhập có chứa chữ đang gõ (không phân biệt dấu / hoa thường), theo thứ tự ưu tiên;
-  // bỏ thẻ đã có trong ghi chú này. Chưa gõ gì thì gợi ý các thẻ ưu tiên đầu tiên.
-  function suggest(key: string, text: string) {
+  // bỏ thẻ đã có trong ghi chú này. Chưa gõ gì thì gợi ý các thẻ ưu tiên đầu tiên (kèm đơn vị đã nhớ nếu có).
+  function suggest(key: string, text: string): SuggestItem[] {
     const used = new Set(rows.filter((r) => r.key !== key).map((r) => sameKey(r.text)))
     const q = foldKey(text)
     return cards
       .filter((c) => !used.has(sameKey(c.text)) && sameKey(c.text) !== sameKey(text) && foldKey(c.text).includes(q))
-      .map((c) => c.text)
+      .map((c) => ({ text: c.text, unit: c.unit }))
+  }
+
+  // Đổi tên sản phẩm: nếu đổi sang tên khác thì tự tra đơn vị đã nhớ trong Thẻ ghi chú (không giữ nhầm đơn vị của món cũ)
+  function changeText(key: string, text: string) {
+    setRows((list) =>
+      list.map((r) => {
+        if (r.key !== key) return r
+        if (sameKey(r.text) === sameKey(text)) return { ...r, text }
+        return { ...r, text, unit: unitByKey.get(sameKey(text)) ?? '' }
+      }),
+    )
+  }
+
+  function pickSuggest(key: string, item: SuggestItem) {
+    setRows((list) =>
+      list.map((r) => (r.key === key ? { ...r, text: item.text, unit: item.unit || unitByKey.get(sameKey(item.text)) || '' } : r)),
+    )
   }
 
   // Trạng thái thẻ theo dữ liệu mới nhất của ghi chú (thẻ vừa thêm chưa lưu thì chưa có trạng thái)
@@ -212,8 +267,17 @@ function NoteForm({
   const canSplit = !!note && note.items.some((i) => i.done) && note.items.some((i) => !i.done)
   function split() {
     if (!note) return
-    const dirty = clean(name) !== clean(note.name) || rows.length !== note.items.length || rows.some((r, i) => r.key !== note.items[i].id || clean(r.text) !== clean(note.items[i].text))
-    if (dirty) return setError('Bạn hãy lưu thay đổi của ghi chú này trước khi tạo ghi chú mới.')
+    const changed =
+      clean(name) !== clean(note.name) ||
+      rows.length !== note.items.length ||
+      rows.some(
+        (r, i) =>
+          r.key !== note.items[i].id ||
+          clean(r.text) !== clean(note.items[i].text) ||
+          cleanQty(r.qty) !== cleanQty(note.items[i].qty) ||
+          cleanUnit(r.unit) !== cleanUnit(note.items[i].unit),
+      )
+    if (changed) return setError('Bạn hãy lưu thay đổi của ghi chú này trước khi tạo ghi chú mới.')
     navigate(`/note/sent/new?from=${note.id}`)
   }
 
@@ -224,7 +288,12 @@ function NoteForm({
     // Bỏ thẻ trống và thẻ trùng nội dung trong cùng ghi chú
     const seen = new Set<string>()
     const kept = rows
-      .map((r) => ({ key: r.key, text: clean(r.text) }))
+      .map((r) => {
+        const text = clean(r.text)
+        const qty = cleanQty(r.qty)
+        const unit = cleanUnit(r.unit) || (qty ? (unitByKey.get(sameKey(text)) ?? '') : '')
+        return { key: r.key, text, qty, unit }
+      })
       .filter((r) => {
         const k = sameKey(r.text)
         if (!k || seen.has(k)) return false
@@ -236,28 +305,53 @@ function NoteForm({
     const ids = siblings.map((n) => n.id)
     setSaving(true)
     try {
+      // Gọi Gemini ĐÚNG 1 LẦN trước khi lưu cho các mục có nhập số lượng mà chưa có đơn vị (trong form lẫn cache Thẻ ghi chú)
+      const needAi = kept.filter((r) => hasQty(r.qty) && !r.unit)
+      const aiUnits = needAi.length > 0 ? await detectUnits(needAi.map((r) => ({ text: r.text, qty: r.qty }))) : {}
+      const resolved = kept.map((r) => {
+        const unit = r.unit || aiUnits[sameKey(r.text)] || ''
+        return {
+          key: r.key,
+          text: r.text,
+          ...(r.qty ? { qty: r.qty } : {}),
+          ...(unit ? { unit } : {}),
+        }
+      })
+
       if (note) {
         // Thẻ cũ giữ trạng thái đã xong (lấy theo dữ liệu mới nhất của ghi chú), thẻ mới chưa xong
         const old = new Map(note.items.map((i) => [i.id, i]))
-        const items: NoteItem[] = kept.map((r) => {
+        const items: NoteItem[] = resolved.map((r) => {
           const prev = old.get(r.key)
-          return prev ? { ...prev, text: r.text } : { id: r.key, text: r.text, done: false, doneByName: '', money: [] }
+          return prev
+            ? { ...prev, text: r.text, qty: r.qty, unit: r.unit }
+            : { id: r.key, text: r.text, qty: r.qty, unit: r.unit, done: false, doneByName: '', money: [] }
         })
-        await updateNote(note.id, title, items, actor, cards, ids, pos, {
-          toUid,
-          toName: to ? to.name || to.email : note.toName,
-          fromUid: note.fromUid,
-          fromName: note.fromName,
-          oldIds: changedTo ? oldSiblings?.map((n) => n.id) : undefined,
-        }, { name: note.name, toUid: note.toUid, toName: note.toName, items: note.items })
+        await updateNote(
+          note.id,
+          title,
+          items,
+          actor,
+          cards,
+          ids,
+          pos,
+          {
+            toUid,
+            toName: to ? to.name || to.email : note.toName,
+            fromUid: note.fromUid,
+            fromName: note.fromName,
+            oldIds: changedTo ? oldSiblings?.map((n) => n.id) : undefined,
+          },
+          { name: note.name, toUid: note.toUid, toName: note.toName, items: note.items },
+        )
       } else if (source) {
-        await moveItemsToNewNote(source.id, title, kept, actor, cards, ids, pos)
+        await moveItemsToNewNote(source.id, title, resolved, actor, cards, ids, pos)
       } else {
         const target = to ?? ALL_MEMBER
         await createNote(
           { uid: target.uid, name: target.name || target.email },
           title,
-          kept.map((r) => r.text),
+          resolved.map(({ text, qty, unit }) => ({ text, qty, unit })),
           actor,
           cards,
           ids,
@@ -313,10 +407,15 @@ function NoteForm({
         <EditableList
           rows={rows}
           idPrefix="note"
-          placeholder="Ví dụ: Mua cà chua"
+          placeholder="Ví dụ: Bí đao, Thịt bò..."
           focusKey={focusKey}
+          showQty
+          detectingUnits={detectingUnits}
           onReorder={setRows}
-          onChange={(key, text) => setRows((list) => list.map((r) => (r.key === key ? { ...r, text } : r)))}
+          onChange={changeText}
+          onQtyChange={(key, qty) => setRows((list) => list.map((r) => (r.key === key ? { ...r, qty } : r)))}
+          onUnitChange={(key, unit) => setRows((list) => list.map((r) => (r.key === key ? { ...r, unit } : r)))}
+          onPickSuggest={pickSuggest}
           onDelete={(key) => setRows((list) => (list.length > 1 ? list.filter((r) => r.key !== key) : emptyRows()))}
           suggest={suggest}
           status={note ? status : undefined}
@@ -382,7 +481,7 @@ function MergePopup({ notes, merging, onClose, onMerge }: { notes: Note[]; mergi
                       {noteTitle(n)}
                     </span>
                     <span className="block truncate text-xs leading-4 text-white/65">
-                      {pending.length} chưa xong: {pending.map((i) => i.text).join(', ')}
+                      {pending.length} chưa xong: {noteText(pending)}
                     </span>
                   </span>
                 </button>
@@ -414,7 +513,7 @@ export function NoteFormPageSkeleton() {
         <Skeleton className={`${SIZE.control} min-w-0 flex-1`} />
       </GlassPanel>
       <ScrollArea className={`${LIST_CLASS} !overflow-hidden`}>
-        <EditableListSkeleton rows={SKELETON_ROWS} />
+        <EditableListSkeleton rows={SKELETON_ROWS} showQty />
       </ScrollArea>
       <FabSkeleton count={2} />
     </PageShell>

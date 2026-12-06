@@ -6,7 +6,7 @@ import { FamilyProvider, useFamily } from './contexts/FamilyContext'
 import { FamilyCreatePage, FamilyCreatePageSkeleton } from './pages/family/FamilyCreatePage'
 import { FamilyJoinPage, FamilyJoinPageSkeleton } from './pages/family/FamilyJoinPage'
 import { FamilyManagePage, FamilyManagePageSkeleton } from './pages/family/FamilyManagePage'
-import { ZaloBotPage, ZaloBotPageSkeleton } from './pages/family/ZaloBotPage'
+import { FamilySettingsPage, FamilySettingsPageSkeleton } from './pages/family/FamilySettingsPage'
 import { NotificationsPage, NotificationsPageSkeleton } from './pages/family/NotificationsPage'
 import { isFirebaseConfigured } from './lib/firebase'
 import { LauncherPage, LauncherPageSkeleton } from './pages/LauncherPage'
@@ -115,7 +115,8 @@ function AppRoutes({ location }: { location?: string }) {
       <Route path="/family/join" element={<Protected page={<FamilyJoinPage />} skeleton={<FamilyJoinPageSkeleton />} />} />
       <Route path="/notifications" element={<Protected page={<NotificationsPage />} skeleton={<NotificationsPageSkeleton />} />} />
       <Route path="/family/manage" element={<Protected page={<FamilyManagePage />} skeleton={<FamilyManagePageSkeleton />} />} />
-      <Route path="/family/zalo-bot" element={<Protected page={<ZaloBotPage />} skeleton={<ZaloBotPageSkeleton />} />} />
+      <Route path="/family/settings" element={<Protected page={<FamilySettingsPage />} skeleton={<FamilySettingsPageSkeleton />} />} />
+      <Route path="/family/zalo-bot" element={<Navigate to="/family/settings" replace />} />
       {/* Thông tin cá nhân (nút cây bút cạnh lời chào ở màn hình chính) */}
       <Route path="/profile" element={<Protected page={<ProfilePage />} skeleton={<ProfilePageSkeleton />} />} />
       {/* Thông tin của 1 thành viên trong gia đình (chỉ xem), mở từ Quản lý gia đình */}

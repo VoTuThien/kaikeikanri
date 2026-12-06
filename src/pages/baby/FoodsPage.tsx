@@ -84,7 +84,7 @@ export function FoodsPage() {
     if (picked.length === 0) return setError('Chạm vào ô Ngày để chọn các ngày cần lấy nguyên liệu.')
     const texts = ingredientsOf(all ?? { [month]: days! }, picked)
     if (texts.length === 0) return setError('Các món của những ngày đã chọn chưa có nguyên liệu nào.')
-    navigate('/note/sent/new', { state: { prefill: { name: noteName(picked), texts, returnTo: `/baby/foods?month=${month}` } } })
+    navigate('/note/sent/new', { state: { prefill: { name: noteName(picked), texts, detectUnits: true, returnTo: `/baby/foods?month=${month}` } } })
   }
 
   const count = daysIn(ym.y, ym.m)
