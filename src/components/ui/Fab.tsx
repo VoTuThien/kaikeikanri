@@ -22,7 +22,7 @@ const FAB_SIZE = 'h-14 w-14'
 export const FAB_SPACE = 'pb-20'
 
 // Icon nét trắng theo chức năng
-export type FabIcon = 'add' | 'delete' | 'save' | 'edit' | 'cancel' | 'logout' | 'locate' | 'bell' | 'send' | 'copy' | 'undo' | 'redo' | 'filter' | 'upload' | 'water' | 'harvest' | 'coin' | 'menu' | 'help' | 'clock' | 'skip' | 'report' | 'calendar' | 'dish' | 'ingredient' | 'settings' | 'note' | 'scan'
+export type FabIcon = 'add' | 'delete' | 'save' | 'edit' | 'cancel' | 'logout' | 'locate' | 'bell' | 'send' | 'copy' | 'undo' | 'redo' | 'filter' | 'upload' | 'water' | 'harvest' | 'coin' | 'menu' | 'help' | 'clock' | 'skip' | 'report' | 'calendar' | 'dish' | 'ingredient' | 'settings' | 'note' | 'scan' | 'sparkle'
 
 const ICON_PATHS: Record<FabIcon, string[]> = {
   add: ['M12 5v14', 'M5 12h14'],
@@ -75,6 +75,8 @@ const ICON_PATHS: Record<FabIcon, string[]> = {
   dish: ['M3.5 12h17a8.5 8.5 0 0 1-17 0z', 'M8 21h8', 'M9 8.5c0-1.2 1-1.3 1-2.5s-1-1.3-1-2.5', 'M14 8.5c0-1.2 1-1.3 1-2.5s-1-1.3-1-2.5'],
   // Củ cà rốt có lá: danh sách nguyên liệu
   ingredient: ['M7.5 9.5l7 7-9.2 4.1a1 1 0 0 1-1.4-1.3z', 'M7.5 9.5a3.5 3.5 0 0 1 7 7', 'M9 14l-1.5 1.5', 'M14 7.5c.5-2 2-3.5 4.5-4', 'M15 9c2-.3 3.8.2 5 1.8', 'M13.5 6.5c-.5-1.5-.3-3 .7-4'],
+  // Ngôi sao lấp lánh: trợ lý AI (trích xuất nguyên liệu...)
+  sparkle: ['M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z', 'M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z'],
   report: ['M6 3h8.5L18 6.5V21H6z', 'M9 10h6', 'M9 13.5h6', 'M9 17h4'],
   coin: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7.5v9', 'M14.5 9.5c-.4-.9-1.3-1.5-2.5-1.5-1.4 0-2.5.8-2.5 2s1.1 1.6 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2c-1.2 0-2.1-.6-2.5-1.5'],
 }

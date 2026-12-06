@@ -9,6 +9,7 @@ import { LIST_CARD, LIST_CARDS_GAP, LIST_CARDS_SCROLL } from '../../components/u
 import { Skeleton } from '../../components/ui/Skeleton'
 import { TextField } from '../../components/ui/TextField'
 import { useChanged, useUnsavedChanges } from '../../components/UnsavedGuard'
+import { extractDishIngredients } from '../../lib/gemini'
 import { useBaby } from './data/BabyContext'
 import {
   cleanName,
@@ -111,7 +112,9 @@ function MenuDayForm({
 }) {
   const [rows, setRows] = useState<Row[]>(() => (initial.length ? initial.map(newRow) : [newRow()]))
   const [saving, setSaving] = useState(false)
+  const [extracting, setExtracting] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const backTo = `/baby/foods?month=${month}`
 
   const dirty = useChanged(rows.map(({ name, ingredients, draft }) => ({ name, ingredients, draft })))
@@ -163,8 +166,65 @@ function MenuDayForm({
     })
   }
 
+  // FAB AI: tách món có dấu "+" ngay ở máy, rồi gửi TẤT CẢ các món không có "+" trong 1 request duy nhất để AI tìm nguyên liệu chưa có
+  async function fillWithAi() {
+    setError('')
+    setNotice('')
+    const named = rows.filter((r) => cleanName(r.name))
+    if (named.length === 0) return setError('Vui lòng nhập tên món ăn trước.')
+
+    // Món có dấu "+" tự tách trên máy trước (không tốn token)
+    let plusAdded = 0
+    const afterPlus = rows.map((r) => {
+      if (!r.name.includes('+')) return r
+      const add = namedIngredients(r.name)
+      const merged = uniqueNames([...r.ingredients, ...add])
+      plusAdded += merged.length - r.ingredients.length
+      return merged.length === r.ingredients.length ? r : { ...r, ingredients: merged }
+    })
+    if (plusAdded > 0) setRows(afterPlus)
+
+    const targets = afterPlus.filter((r) => cleanName(r.name) && !r.name.includes('+'))
+    if (targets.length === 0) {
+      return setNotice(plusAdded > 0 ? `Đã tách thêm ${plusAdded} nguyên liệu theo dấu "+".` : 'Các món có dấu "+" đã có đủ nguyên liệu.')
+    }
+
+    setExtracting(true)
+    try {
+      const known = ingredients.map((i) => i.name)
+      const found = await extractDishIngredients(
+        targets.map((r) => ({ name: cleanName(r.name), existing: r.ingredients })),
+        known,
+      )
+      const byKey = new Map(targets.map((r, i) => [r.key, found[i] ?? []]))
+      let aiAdded = 0
+      for (const r of targets) {
+        const extra = byKey.get(r.key)
+        if (!extra?.length) continue
+        const merged = uniqueNames([...r.ingredients, ...extra.map(canonical)])
+        aiAdded += merged.length - r.ingredients.length
+      }
+      setRows((list) =>
+        list.map((r) => {
+          const extra = byKey.get(r.key)
+          if (!extra?.length) return r
+          const merged = uniqueNames([...r.ingredients, ...extra.map(canonical)])
+          return merged.length === r.ingredients.length ? r : { ...r, ingredients: merged }
+        }),
+      )
+      const total = plusAdded + aiAdded
+      setNotice(total > 0 ? `AI đã điền thêm ${total} nguyên liệu mới.` : 'Không tìm thấy nguyên liệu mới nào trong tên các món.')
+    } catch (err) {
+      console.error(err)
+      setError(err instanceof Error ? err.message : 'Không gọi được AI, vui lòng thử lại.')
+    } finally {
+      setExtracting(false)
+    }
+  }
+
   async function save() {
     setError('')
+    setNotice('')
     const list: Dish[] = []
     const seen = new Set<string>()
     for (const r of rows) {
@@ -194,6 +254,7 @@ function MenuDayForm({
         backTo={backTo}
       />
       {error && <Alert type="error">{error}</Alert>}
+      {notice && !error && <Alert type="success">{notice}</Alert>}
       <ScrollArea className={`${LIST_CARDS_SCROLL} ${LIST_CARDS_GAP} ${FAB_SPACE}`}>
         <div className={LIST_CARDS_GAP} data-no-swipe>
           {rows.map((r, i) => (
@@ -223,8 +284,16 @@ function MenuDayForm({
       </ScrollArea>
 
       <FabGroup>
-        <Fab icon="add" label="Thêm món" variant="secondary" onClick={addDish} disabled={saving} />
-        <Fab icon="save" label="Lưu thực đơn" loading={saving} dirty={dirty} onClick={() => void save()} />
+        <Fab
+          icon="sparkle"
+          label="AI trích xuất nguyên liệu từ tên món"
+          variant="secondary"
+          loading={extracting}
+          disabled={saving}
+          onClick={() => void fillWithAi()}
+        />
+        <Fab icon="add" label="Thêm món" variant="secondary" onClick={addDish} disabled={saving || extracting} />
+        <Fab icon="save" label="Lưu thực đơn" loading={saving} disabled={extracting} dirty={dirty} onClick={() => void save()} />
       </FabGroup>
     </PageShell>
   )
@@ -464,7 +533,7 @@ export function MenuDayPageSkeleton() {
           </div>
         ))}
       </ScrollArea>
-      <FabSkeleton count={2} />
+      <FabSkeleton count={3} />
     </PageShell>
   )
 }
