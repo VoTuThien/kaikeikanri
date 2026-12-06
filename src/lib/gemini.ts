@@ -1,17 +1,23 @@
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
 import { familyCol } from './family'
 
-// ---- Gemini AI của gia đình: xác định đơn vị tính cho các mục ghi chú (gọi THẲNG TỪ ĐIỆN THOẠI, không có máy chủ) ----
+// ---- Gemini AI của gia đình: gọi THẲNG TỪ ĐIỆN THOẠI (không có máy chủ) ----
 // Cấu hình: families/{familyId}/botConfig/gemini { apiKey, enabled, updatedAt, updatedByName }
 //   Rules: dùng chung collection `botConfig/{id}` (thành viên đọc được để máy mình gọi API, CHỈ CHỦ GIA ĐÌNH sửa).
 //   Khác với Zalo Bot, Gemini REST API hỗ trợ CORS nên app đọc được kết quả JSON và kiểm tra kết nối trực tiếp.
 //   Không dùng AbortSignal.timeout hay regex lookbehind để giữ tương thích iOS 15.1.
+//   Tự động gọi GET /v1beta/models (0 token) để kiểm tra kết nối và lấy danh sách model thực tế khả dụng cho API Key,
+//   tránh lỗi 404 khi Google đổi / ngừng hỗ trợ tên model cũ.
 
-const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models'
-// Thử lần lượt các model Flash nhanh / miễn phí (nếu model đầu bị 404 do đổi phiên bản thì thử model tiếp theo)
-const MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash']
-const TIMEOUT_MS = 7000
+const API_BASE = 'https://generativelanguage.googleapis.com/v1beta'
+const LIST_TIMEOUT_MS = 10000
+const ATTEMPT_TIMEOUT_MS = 7000
+const MAX_MODEL_ATTEMPTS = 8
 const MAX_UNIT_LEN = 16
+const MAX_ING_LEN = 40
+
+// Bộ nhớ tạm danh sách model khả dụng theo từng API Key (tránh gọi /models lặp lại trong cùng phiên mở app)
+const modelCache = new Map<string, string[]>()
 
 export interface GeminiConfig {
   apiKey: string
@@ -26,6 +32,12 @@ export interface UnitQuery {
 export interface DishIngredientQuery {
   name: string
   existing: string[] // nguyên liệu đã có sẵn trên món này (AI chỉ tìm phần chưa có)
+}
+
+export interface GeminiTestResult {
+  total: number
+  recommended: string
+  models: string[]
 }
 
 export const geminiConfigDoc = () => doc(familyCol('botConfig'), 'gemini')
@@ -55,7 +67,6 @@ const normKey = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase()
 
 function cleanUnit(raw: unknown): string {
   if (typeof raw !== 'string') return ''
-  // Bỏ số / dấu ngoặc dư thừa nếu AI trả kèm, giữ tối đa 16 ký tự chữ thường gọn gàng
   const s = raw
     .trim()
     .replace(/^[()[\]"'`.,;:\s]+|[()[\]"'`.,;:\s]+$/g, '')
@@ -64,66 +75,204 @@ function cleanUnit(raw: unknown): string {
   return s.length <= MAX_UNIT_LEN ? s : s.slice(0, MAX_UNIT_LEN).trim()
 }
 
-// Gọi Gemini REST API với timeout kiểu AbortController (tương thích iOS 15.1)
+// Đọc thông điệp lỗi chi tiết từ phản hồi JSON của Google
+async function readErrorDetail(res: Response): Promise<string> {
+  try {
+    const errJson = (await res.json()) as { error?: { message?: string } }
+    return errJson.error?.message?.trim() ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function formatHttpError(status: number, detail: string, apiKey: string): Error {
+  if (status === 400 || status === 401 || status === 403) {
+    const hint = apiKey.startsWith('AQ.')
+      ? ' (Lưu ý: nếu key tạo ở Vertex AI / Google Cloud thì hãy tạo key ở aistudio.google.com/apikey).'
+      : ''
+    return new Error((detail ? `API Key không hợp lệ (${detail}).` : 'API Key không hợp lệ hoặc không có quyền truy cập.') + hint)
+  }
+  if (status === 429) {
+    return new Error('Đã vượt giới hạn gọi miễn phí của Gemini. Vui lòng thử lại sau.')
+  }
+  return new Error(detail ? `${detail} (HTTP ${status})` : `Lỗi Gemini (HTTP ${status}).`)
+}
+
+// Bỏ qua các model chuyên biệt không dùng cho sinh văn bản JSON (nhúng, ảnh, giọng nói, video, live...)
+function isNonTextModel(id: string): boolean {
+  const s = id.toLowerCase()
+  return (
+    s.includes('embed') ||
+    s.includes('imagen') ||
+    s.includes('veo') ||
+    s.includes('tts') ||
+    s.includes('audio') ||
+    s.includes('image') ||
+    s.includes('live') ||
+    s.includes('aqa') ||
+    s.includes('robotics') ||
+    s.includes('computer-use') ||
+    s.includes('vision')
+  )
+}
+
+// Trích số phiên bản từ tên model (vd "gemini-2.5-flash" -> 2.5, "gemini-3-flash" -> 3)
+function modelVersion(id: string): number {
+  const m = /gemini-(\d+(?:\.\d+)?)/.exec(id.toLowerCase())
+  return m ? Number(m[1]) : 0
+}
+
+// Xếp hạng ưu tiên model: ưu tiên các bản Flash nhanh / miễn phí (flash-lite -> flash -> bản ổn định trước preview/exp -> phiên bản mới trước)
+function rankModels(ids: string[]): string[] {
+  const textOnly = ids.filter((id) => !isNonTextModel(id))
+  const pool = textOnly.length > 0 ? textOnly : ids
+
+  const score = (id: string): number => {
+    const s = id.toLowerCase()
+    let p = 0
+    if (s.startsWith('gemini-')) p += 1000
+    if (s.includes('flash-lite')) p += 500
+    else if (s.includes('flash')) p += 400
+    else if (s.includes('pro')) p += 200
+    if (s.includes('latest')) p += 40
+    // Ưu tiên bản ổn định hơn preview / exp / thinking
+    if (!s.includes('preview') && !s.includes('exp') && !s.includes('thinking')) p += 80
+    // Phiên bản cao hơn được ưu tiên nhẹ
+    p += Math.min(modelVersion(s) * 10, 100)
+    return p
+  }
+
+  return [...pool].sort((a, b) => score(b) - score(a) || a.localeCompare(b))
+}
+
+/**
+ * Lấy danh sách các model hỗ trợ `generateContent` đang khả dụng với API Key (GET /v1beta/models — tốn 0 token).
+ * Có lưu tạm trong bộ nhớ cho phiên mở app (`forceRefresh = true` khi bấm Kiểm tra kết nối).
+ */
+export async function listAvailableModels(apiKey: string, forceRefresh = false): Promise<string[]> {
+  if (!forceRefresh) {
+    const cached = modelCache.get(apiKey)
+    if (cached && cached.length > 0) return cached
+  }
+  const ctrl = new AbortController()
+  const timer = window.setTimeout(() => ctrl.abort(), LIST_TIMEOUT_MS)
+  try {
+    const res = await fetch(`${API_BASE}/models?pageSize=100`, {
+      method: 'GET',
+      headers: { 'x-goog-api-key': apiKey },
+      signal: ctrl.signal,
+    })
+    if (!res.ok) {
+      const detail = await readErrorDetail(res)
+      throw formatHttpError(res.status, detail, apiKey)
+    }
+    const data = (await res.json()) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>
+    }
+    const ids = (data.models ?? [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name ?? '').replace(/^models\//, '').trim())
+      .filter(Boolean)
+    const ranked = rankModels(ids)
+    if (ranked.length === 0) {
+      throw new Error('Kết nối được nhưng API Key chưa có model generateContent nào khả dụng.')
+    }
+    modelCache.set(apiKey, ranked)
+    return ranked
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Kết nối Gemini quá thời gian chờ.')
+    }
+    throw err instanceof Error ? err : new Error('Không lấy được danh sách model từ Gemini.')
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+// Chuyển model vừa gọi thành công lên đầu danh sách cache (và đẩy các model vừa lỗi/quá tải xuống cuối) để lần sau gọi ăn ngay
+function promoteModel(apiKey: string, list: string[], winner: string, failed: Set<string>) {
+  const rest = list.filter((m) => m !== winner && !failed.has(m))
+  const tail = list.filter((m) => failed.has(m) && m !== winner)
+  modelCache.set(apiKey, [winner, ...rest, ...tail])
+}
+
+// Chuẩn bị body theo từng model: các dòng Gemma không hỗ trợ `responseMimeType`, bỏ ra để không bị 400 (parser vẫn tách JSON tốt)
+function bodyForModel(model: string, body: Record<string, unknown>): Record<string, unknown> {
+  if (!model.toLowerCase().includes('gemma')) return body
+  const gen = body.generationConfig as Record<string, unknown> | undefined
+  if (!gen || !('responseMimeType' in gen)) return body
+  const { responseMimeType: _, ...restGen } = gen
+  return { ...body, generationConfig: restGen }
+}
+
+// Gọi Gemini REST API: KHÔNG gọi cố định 1 model; tự lấy danh sách khả dụng từ /v1beta/models và tự động thử lần lượt
+// sang các model khác nếu gặp lỗi quá tải (503), hết quota (429), không khả dụng (404), lỗi server (5xx), lỗi model (400) hoặc timeout.
 async function callGemini(
   apiKey: string,
   body: Record<string, unknown>,
-  timeoutMs = TIMEOUT_MS,
+  attemptTimeoutMs = ATTEMPT_TIMEOUT_MS,
 ): Promise<{ text: string; model: string }> {
+  const models = await listAvailableModels(apiKey)
+  const candidates = models.slice(0, MAX_MODEL_ATTEMPTS)
+  const failed = new Set<string>()
   let lastError: Error | null = null
-  for (const model of MODELS) {
+
+  for (const model of candidates) {
     const ctrl = new AbortController()
-    const timer = window.setTimeout(() => ctrl.abort(), timeoutMs)
+    const timer = window.setTimeout(() => ctrl.abort(), attemptTimeoutMs)
     try {
-      const res = await fetch(`${API_BASE}/${model}:generateContent`, {
+      const res = await fetch(`${API_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(bodyForModel(model, body)),
         signal: ctrl.signal,
       })
-      if (res.status === 404) {
-        lastError = new Error(`Model ${model} không khả dụng.`)
-        continue
-      }
       if (!res.ok) {
-        let detail = ''
-        try {
-          const errJson = (await res.json()) as { error?: { message?: string } }
-          detail = errJson.error?.message ?? ''
-        } catch {
-          /* bỏ qua */
+        const detail = await readErrorDetail(res)
+        // Chỉ 401 / 403 là lỗi xác thực / phân quyền của API Key -> dừng ngay, không cần thử model khác
+        if (res.status === 401 || res.status === 403) {
+          throw formatHttpError(res.status, detail, apiKey)
         }
-        if (res.status === 400 || res.status === 401 || res.status === 403) {
-          throw new Error(detail ? `API Key không hợp lệ (${detail}).` : 'API Key không hợp lệ hoặc không có quyền truy cập.')
-        }
-        if (res.status === 429) {
-          throw new Error('Đã vượt giới hạn gọi miễn phí của Gemini. Vui lòng thử lại sau.')
-        }
-        throw new Error(detail || `Lỗi Gemini (HTTP ${res.status}).`)
+        // Mọi lỗi theo từng model (404 không khả dụng, 429 hết quota model đó, 503 quá tải, 5xx, 400 không hỗ trợ tham số) -> thử model kế tiếp
+        failed.add(model)
+        lastError =
+          res.status === 429
+            ? formatHttpError(429, detail, apiKey)
+            : res.status === 503
+              ? new Error(`Model ${model} đang quá tải (503).`)
+              : new Error(detail ? `${model}: ${detail}` : `Model ${model} lỗi (HTTP ${res.status}).`)
+        continue
       }
       const data = (await res.json()) as {
         candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
       }
       const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
+      if (!text.trim()) {
+        failed.add(model)
+        lastError = new Error(`Model ${model} không trả về nội dung.`)
+        continue
+      }
+      promoteModel(apiKey, models, model, failed)
       return { text, model }
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
-        throw new Error('Kết nối Gemini quá thời gian chờ.')
+        failed.add(model)
+        lastError = new Error(`Model ${model} quá thời gian chờ.`)
+        continue
       }
-      lastError = err instanceof Error ? err : new Error('Không gọi được Gemini.')
-      // Chỉ thử model tiếp theo khi model trước không tồn tại (404 đã continue ở trên)
-      throw lastError
+      // Lỗi 401/403 đã ném ở trên thì thoát luôn; lỗi mạng cục bộ cũng thử dừng gọn
+      throw err instanceof Error ? err : new Error('Không gọi được Gemini.')
     } finally {
       window.clearTimeout(timer)
     }
   }
-  throw lastError ?? new Error('Không tìm thấy model Gemini khả dụng.')
+  throw lastError ?? new Error('Tất cả các model Gemini hiện đều quá tải hoặc không khả dụng. Vui lòng thử lại sau.')
 }
 
-function buildPrompt(items: UnitQuery[]): string {
+function buildUnitPrompt(items: UnitQuery[]): string {
   const lines = items.map((it, idx) => `${idx + 1}. ${it.text}${it.qty ? ` (số lượng: ${it.qty})` : ''}`).join('\n')
   return [
     'Bạn là trợ lý đi chợ gia đình Việt Nam. Hãy xác định ĐƠN VỊ TÍNH ngắn gọn (1-2 từ tiếng Việt, chữ thường) cho từng mục trong danh sách sau.',
@@ -177,7 +326,7 @@ export async function detectUnits(items: UnitQuery[]): Promise<Record<string, st
     const cfg = await loadGeminiConfig()
     if (!cfg?.enabled || !cfg.apiKey) return {}
     const { text } = await callGemini(cfg.apiKey, {
-      contents: [{ role: 'user', parts: [{ text: buildPrompt(unique) }] }],
+      contents: [{ role: 'user', parts: [{ text: buildUnitPrompt(unique) }] }],
       generationConfig: {
         temperature: 0.1,
         responseMimeType: 'application/json',
@@ -196,22 +345,17 @@ export async function detectUnits(items: UnitQuery[]): Promise<Record<string, st
   }
 }
 
-// Kiểm tra kết nối API Key ở màn hình Cài đặt gia đình (chủ gia đình)
-export async function testGeminiConnection(apiKey: string): Promise<string> {
-  const { model } = await callGemini(
-    apiKey,
-    {
-      contents: [{ role: 'user', parts: [{ text: 'Trả lời đúng 1 chữ: OK' }] }],
-      generationConfig: { maxOutputTokens: 8, temperature: 0 },
-    },
-    10000,
-  )
-  return model
+// Kiểm tra kết nối API Key ở màn hình Cài đặt gia đình bằng GET /v1beta/models (KHÔNG gọi trực tiếp 1 model, tốn 0 token)
+export async function testGeminiConnection(apiKey: string): Promise<GeminiTestResult> {
+  const models = await listAvailableModels(apiKey, true)
+  return {
+    total: models.length,
+    recommended: models[0],
+    models: models.slice(0, 4),
+  }
 }
 
 // ---- Trích xuất nguyên liệu từ tên món ăn (màn hình Thực đơn ăn dặm / Thêm-Sửa món ăn) ----
-
-const MAX_ING_LEN = 40
 
 function cleanIngredient(raw: unknown): string {
   if (typeof raw !== 'string') return ''
@@ -294,7 +438,7 @@ export async function extractDishIngredients(items: DishIngredientQuery[], known
         responseMimeType: 'application/json',
       },
     },
-    10000,
+    ATTEMPT_TIMEOUT_MS,
   )
   return parseDishIngredients(text, items.length)
 }

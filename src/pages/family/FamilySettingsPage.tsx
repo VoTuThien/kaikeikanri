@@ -167,8 +167,11 @@ function FamilySettingsForm({ initialZalo, initialGemini }: { initialZalo: BotCo
     setGeminiMessage(null)
     setTestingGemini(true)
     try {
-      const model = await testGeminiConnection(savedGemini.apiKey)
-      setGeminiMessage({ type: 'success', text: `Kết nối Gemini thành công (${model}).` })
+      const res = await testGeminiConnection(savedGemini.apiKey)
+      setGeminiMessage({
+        type: 'success',
+        text: `Kết nối thành công! Tìm thấy ${res.total} model khả dụng. Ưu tiên dùng: ${res.recommended}${res.models.length > 1 ? ` (${res.models.join(', ')}…)` : ''}.`,
+      })
     } catch (err) {
       console.error(err)
       setGeminiMessage({ type: 'error', text: err instanceof Error ? err.message : 'Không kết nối được tới Gemini. Vui lòng thử lại.' })
