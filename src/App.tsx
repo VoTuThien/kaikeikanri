@@ -35,6 +35,7 @@ import { RecipesPage, RecipeViewPage } from './pages/baby/recipe/RecipesPage'
 import { GrowthFormPage } from './pages/baby/GrowthFormPage'
 import { GrowthPage } from './pages/baby/GrowthPage'
 import { GrowthReportPage } from './pages/baby/GrowthReportPage'
+import { ReviewPage } from './pages/baby/ReviewPage'
 import { StatsPage } from './pages/baby/StatsPage'
 import { TimelinePage } from './pages/baby/TimelinePage'
 import { FundLayout } from './pages/fund/components'
@@ -163,6 +164,7 @@ function AppRoutes({ location }: { location?: string }) {
         <Route path="foods/ingredients" element={<IngredientsPage />} />
         <Route path="foods/dishes/new" element={<DishFormPage />} />
         <Route path="foods/dishes/edit" element={<DishFormPage edit />} />
+        <Route path="review" element={<ReviewPage />} />
         <Route path="recipes" element={<RecipesPage />} />
         <Route path="recipes/new" element={<RecipeFormPage />} />
         <Route path="recipes/:id" element={<RecipeViewPage />} />

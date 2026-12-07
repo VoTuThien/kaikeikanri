@@ -442,3 +442,36 @@ export async function extractDishIngredients(items: DishIngredientQuery[], known
   )
   return parseDishIngredients(text, items.length)
 }
+
+// ---- Gọi chung: gửi 1 câu lệnh, nhận về chữ JSON (đánh giá dinh dưỡng ở app Chăm con…) ----
+// Tự thử model khác khi lỗi như các hàm trên. Chưa có API Key thì ném lỗi rõ ràng để màn hình báo.
+export async function askGeminiJson(prompt: string, opts: { timeoutMs?: number; temperature?: number } = {}): Promise<string> {
+  const cfg = await loadGeminiConfig()
+  if (!cfg?.apiKey) {
+    throw new Error('Chưa có API Key Gemini. Chủ gia đình vào Quản lý gia đình → Cài đặt gia đình → Gemini AI để thêm.')
+  }
+  const { text } = await callGemini(
+    cfg.apiKey,
+    {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { temperature: opts.temperature ?? 0.2, responseMimeType: 'application/json' },
+    },
+    opts.timeoutMs ?? ATTEMPT_TIMEOUT_MS,
+  )
+  return text
+}
+
+// Tách phần JSON (object hoặc mảng) ra khỏi câu trả lời (có thể bọc trong ```json …```); không đọc được thì null
+export function parseJsonLoose(raw: string): unknown {
+  const s = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
+  const starts = [s.indexOf('{'), s.indexOf('[')].filter((i) => i >= 0)
+  if (!starts.length) return null
+  const start = Math.min(...starts)
+  const end = Math.max(s.lastIndexOf('}'), s.lastIndexOf(']'))
+  if (end <= start) return null
+  try {
+    return JSON.parse(s.slice(start, end + 1))
+  } catch {
+    return null
+  }
+}

@@ -372,6 +372,16 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
     (`shrinkImage` trong `src/lib/image.ts`), **MỖI ẢNH 1 TÀI LIỆU** `babyRecipePhotos` (có `recipeId`, `order`) nên không vướng giới hạn 1MB / tài liệu; tối đa `MAX_PHOTOS` = 30 ảnh / công thức.
     Lưu / xoá ghi công thức + ảnh mới + thứ tự + xoá ảnh đã bỏ trong 1 batch. Danh sách chỉ đọc `babyRecipes` (có ảnh bìa 480px) nên tải nhẹ; mở 1 công thức n ảnh tốn n lượt đọc.
   - `ImagePicker` có thêm `multiple` / `capture`; `ConfirmDialog` dùng chung.
+- [x] **Đánh giá dinh dưỡng** (`/baby/review`, ô "Đánh giá" 🥗 + phím tắt `baby-review`; `ReviewPage.tsx`, dữ liệu `data/review.ts`) của con đang chọn (`ChildPicker`), theo **TUẦN thứ 2 → CN**
+  (thanh ‹ Tuần ›, mặc định **tuần trọn vẹn gần nhất**, không qua được tuần hiện tại, `?week=YYYY-MM-DD` thứ 2). Thực đơn không có số gam nên **KHÔNG tính calo**: chấm theo
+  **độ đa dạng 8 nhóm thực phẩm WHO** (sữa mẹ, tinh bột, đậu hạt, sữa, thịt cá, trứng, rau quả giàu vitamin A, rau quả khác; ngày đạt khi ≥ 5/8 = `MDD`) + ngày có thực phẩm giàu sắt.
+  - **AI chỉ PHÂN LOẠI nguyên liệu** (món chưa có nguyên liệu thì phân loại theo tên món) → lưu bảng dùng chung `babyFoodGroups/all`; **bảng điểm do app tự tính** (`weekScore`), ổn định, không tốn lượt gọi.
+    Bảng 7 ngày × 8 nhóm + hàng Số nhóm (xanh ≥ 5, cam < 5) + hàng Giàu sắt; 3 ô Đạt đa dạng / Giàu sắt / Nguyên liệu mới (lần đầu xuất hiện so với các ngày trước tuần).
+  - Ô **"Bé còn bú mẹ"** (localStorage `baby-breastfed:{childId}`) cộng nhóm Sữa mẹ cho mỗi ngày có thực đơn.
+  - **FAB [AI] (`sparkle`)**: phân loại nguyên liệu chưa có (nếu có) rồi AI viết **nhận xét + điểm tốt + còn thiếu + gợi ý thực phẩm nên ăn bổ sung (kèm 1–2 món mẫu)** theo **tháng tuổi** (`ageMonthsAt`, không gửi tên bé),
+    lưu ở `babyReviews/{childId}_{tuần}` → mở lại hiện ngay. `sig` = dấu thực đơn tuần: thực đơn đổi thì báo "Thực đơn đã thay đổi", đánh giá cũ mờ, FAB có chấm đỏ.
+    Gọi qua `askGeminiJson` (`src/lib/gemini.ts`, tự đổi model khi lỗi như các chức năng AI khác), chờ 20 giây / model. **Không xét dị ứng** (app chưa quản lý dị ứng).
+  - Mỗi món mẫu có nút **"+ Kho"** thêm vào kho món ăn (`addDishToLib`, không trùng; đã có thì "Đã có"). Cảnh báo: chưa có ngày sinh, < 4 ngày có thực đơn, còn nguyên liệu chưa phân nhóm. Luôn có dòng "chỉ để tham khảo".
 - [x] **Ăn dặm — chi tiết bữa ăn trên Time line**: thẻ ăn dặm (`isMealCard`: icon 🥣 hoặc tên có "ăn dặm") thì khung nhập có thêm `MealFields` (`MealFields.tsx`):
   **chạm chọn các món** từ danh sách Thực phẩm của con (món có phản ứng viền đỏ, chọn thì cảnh báo đỏ), **gõ món mới + "Thêm"**, **lượng ăn**, **độ thô** (`MEAL_TEXTURES`),
   **con ăn thế nào** (Ăn hết / Ăn được / Ăn ít / Từ chối, chạm lại để bỏ). Thêm món mới khi đang theo dõi món khác thì nhắc quy tắc 3 ngày.
@@ -386,6 +396,8 @@ Dữ liệu Firestore (xem `src/pages/baby/data/api.ts`), thuộc gia đình đa
   dữ liệu cũ (`vaccines` là mảng tên, hoặc 1 chuỗi `vaccine`) đọc thành mũi chỉ có tên vaccine, sửa lại thì lưu dạng mới)
 - `families/{familyId}/babyMenus/{childId}_{YYYY-MM}`: thực đơn ăn dặm 1 tháng của 1 con (`childId` ("none" khi chưa có con), `month`, `days` = map số ngày "1"…"31" → `{ dishes: [{ name, ingredients: string[] }], note }`, `updatedAt`, `updatedByName`;
   dữ liệu cũ lưu chuỗi `menu` (mỗi dòng 1 món, "A + B" = nguyên liệu) vẫn đọc được bằng `parseMenuText`, đã chuyển hết sang `dishes` ngày 30/11/2026)
+- `families/{familyId}/babyFoodGroups/all`: bảng phân loại nhóm thực phẩm do AI làm, dùng chung (`items` = map nameKey → `{ name, groups: GroupId[], iron }`, `updatedAt`)
+- `families/{familyId}/babyReviews/{childId}_{YYYY-MM-DD thứ 2}`: đánh giá dinh dưỡng 1 tuần (`sig`, `ageMonths`, `breastfed`, `summary`, `strengths`, `gaps`, `suggestions` = `[{ food, group, reason, dishes: [{ name, ingredients }] }]`, `createdAt`, `createdByName`)
 - `families/{familyId}/babyDishLib/all`: KHO MÓN ĂN của cả gia đình, không gắn ngày (`dishes` = `[{ name, ingredients }]`, `managed` = đã quản lý bằng màn hình Món ăn, `updatedAt`, `updatedByName`)
 - `families/{familyId}/babyRecipes/{id}`: công thức (`title`, `body`, `ingredients` = `[{ name, amount }]`, `steps` = string[], `age` (tháng, 12 = 12 tháng+) | null, `meal` breakfast / lunch / dinner / snack | null, `note`,
   `cover` = ảnh bìa data URL | null, `photoCount`, `createdAt`, `updatedAt`, `createdBy`, `createdByName`, `updatedByName`); `babyRecipePhotos/{photoId}`: 1 ảnh `{ recipeId, order, data }` (data URL JPEG)

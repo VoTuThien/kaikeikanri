@@ -78,6 +78,8 @@ service cloud.firestore {
       // Thực đơn ăn dặm theo tháng của từng con
       match /babyMenus/{id} { allow read, write: if isMember(fid); }
       match /babyDishLib/{id} { allow read, write: if isMember(fid); }
+      match /babyFoodGroups/{id} { allow read, write: if isMember(fid); }
+      match /babyReviews/{id} { allow read, write: if isMember(fid); }
       // Nhật ký công thức ăn dặm (chữ + ảnh bìa) và ảnh của công thức (mỗi ảnh 1 tài liệu, có recipeId)
       match /babyRecipes/{id} { allow read, write: if isMember(fid); }
       match /babyRecipePhotos/{id} { allow read, write: if isMember(fid); }

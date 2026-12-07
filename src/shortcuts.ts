@@ -35,6 +35,7 @@ export const SHORTCUTS: ShortcutEntry[] = [
   { id: 'baby-growth', appId: 'baby', name: 'Phát triển', icon: '📏', path: '/baby/growth' },
   { id: 'baby-foods', appId: 'baby', name: 'Thực đơn ăn dặm', icon: '🥕', path: '/baby/foods' },
   { id: 'baby-recipes', appId: 'baby', name: 'Nhật ký công thức', icon: '📖', path: '/baby/recipes' },
+  { id: 'baby-review', appId: 'baby', name: 'Đánh giá dinh dưỡng', icon: '🥗', path: '/baby/review' },
   // App Ghi chú
   { id: 'note-inbox', appId: 'note', name: 'Xem ghi chú', icon: '📬', path: '/note/inbox' },
   { id: 'note-new', appId: 'note', name: 'Tạo ghi chú', icon: '✍️', path: '/note/sent' },
