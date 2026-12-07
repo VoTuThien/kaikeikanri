@@ -338,9 +338,10 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
   **Gõ xong tên món rồi bấm Enter / nút xong của bàn phím, hoặc chọn 1 gợi ý = xác nhận món** (`confirmDish`): tự có 1 thẻ món TRỐNG ngay sau (đã có thẻ trống ngay sau thì dùng thẻ đó)
   và con trỏ nhảy xuống để gõ món tiếp; tên đang trống thì Enter không tạo gì; FAB [+] vẫn thêm thẻ như cũ. Focus đổi ngay trong lúc xử lý phím / chạm (`flushSync`) để iOS giữ bàn phím.
   **Lưu ngày thì món MỚI THÊM vào ngày đó mà chưa có trong kho món ăn được thêm vào kho** (`saveDayDishes(..., lib, added)`, cùng batch); **bỏ món khỏi 1 ngày KHÔNG xoá món khỏi kho**.
-  **Kéo thả để đổi thực đơn 2 ngày**: **nhấn giữ ô Thực đơn ~0,5 giây** (ngày đó phải có món) rồi kéo thả vào hàng của ngày khác → **ĐỔI các món của 2 ngày cho nhau**
-  (`swapDayDishes`, 1 lần ghi merge; **ghi chú từng ngày giữ nguyên**; thả vào ngày trống = chuyển thực đơn sang ngày đó; chỉ trong tháng đang xem). Lúc kéo: thẻ món đi theo ngón tay
+  **Kéo thả để đổi thực đơn 2 ngày**: **nhấn giữ ô Thực đơn ~0,5 giây** (ngày đó phải có món) rồi kéo thả vào hàng của ngày khác → **ĐỔI các món VÀ GHI CHÚ của 2 ngày cho nhau**
+  (`swapDayDishes`, 1 lần ghi merge; thả vào ngày trống = chuyển thực đơn sang ngày đó; chỉ trong tháng đang xem). Lúc kéo: thẻ món đi theo ngón tay
   (vẽ bằng portal), hàng nhận tô viền vàng, gần mép bảng tự cuộn, chặn cuộn gốc (touchmove không passive); xong thì dòng phụ báo "Đã đổi thực đơn ngày a ↔ ngày b". Chạm nhanh vẫn mở Thực đơn của ngày (`useMenuDrag` trong `FoodsPage.tsx`).
+  **Ô Thực đơn KHÔNG dùng thẻ `<a>` / `Link`** (div `role="link"` + `navigate`): Safari iOS cho nhấn giữ kéo link (khung trắng xem trước) giành mất thao tác kéo thả.
   Ô **Ghi chú nhập trực tiếp**, **rời ô là lưu** (`saveMenuNote`: `setDoc` merge đúng ô của đúng ngày → không đè ngày khác).
   **2 FAB**: [bát `dish`] → **Món ăn = KHO MÓN ĂN** (`/baby/foods/dishes`, `DishesPage`): ô tìm kiếm (theo tên / nguyên liệu, không phân biệt dấu), các món (mới ăn gần nhất trước), chạm thẻ xem nguyên liệu + ngày ăn cuối + số ngày
   và 2 nút **[Sửa] [Xoá]** (xoá hỏi lại bằng `ConfirmDialog` — `src/components/ui/ConfirmDialog.tsx`); FAB [+] thêm món. **Thêm / Sửa món** (`/baby/foods/dishes/new`, `/baby/foods/dishes/edit?name=…`, `DishFormPage`):

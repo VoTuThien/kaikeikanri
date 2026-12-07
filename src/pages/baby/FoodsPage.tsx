@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
 import { PageShell, ScrollArea } from '../../components/PageShell'
 import { Alert } from '../../components/ui/Alert'
@@ -26,7 +26,8 @@ import { nameKey, saveMenuNote, swapDayDishes, useAllMenus, useMonthMenu, type M
 // - Độ rộng cột: kéo 2 tay cầm ở đường phân cách trên hàng tiêu đề. Độ rộng là TỈ LỆ của bề ngang bảng (tổng luôn 100%) nên bảng không bao giờ tràn màn hình;
 //   kéo 1 đường thì 2 cột 2 bên đổi theo, mỗi cột có bề rộng tối thiểu. Lưu ở localStorage `baby-menu-cols` (giữ khi thoát / mở lại).
 // - KÉO THẢ THỰC ĐƠN: nhấn giữ ô Thực đơn (~0,5 giây, ngày đó phải có món) rồi kéo lên / xuống thả vào hàng của ngày khác
-//   → ĐỔI thực đơn (các món) của 2 ngày cho nhau (`swapDayDishes`, 1 lần ghi; ghi chú từng ngày giữ nguyên; thả vào ngày trống = chuyển sang ngày đó).
+//   → ĐỔI thực đơn (các món) + GHI CHÚ của 2 ngày cho nhau (`swapDayDishes`, 1 lần ghi; thả vào ngày trống = chuyển sang ngày đó).
+//   Ô Thực đơn không phải thẻ <a> để Safari iOS không bắt đầu kéo link (khung trắng) thay cho thao tác này.
 //   Trong lúc kéo: thẻ món đi theo ngón tay, hàng sẽ nhận được tô sáng, gần mép trên / dưới bảng thì tự cuộn; chặn cuộn gốc (touchmove không passive).
 //   Chỉ đổi trong tháng đang xem. Chạm nhanh vẫn mở màn hình Thực đơn của ngày.
 // - Chỉ nội dung bảng cuộn dọc, hàng tiêu đề dính trên đầu (quy ước mục 7).
@@ -175,6 +176,11 @@ export function FoodsPage() {
                 {x.name}
               </span>
             ))}
+            {days[String(menuDrag.drag.from)]?.note.trim() && (
+              <span className="mt-1 block truncate border-t border-white/25 pt-1 text-xs leading-4 text-white/75">
+                {days[String(menuDrag.drag.from)].note}
+              </span>
+            )}
           </div>,
           document.body,
         )}
@@ -306,6 +312,7 @@ function DayRow({
   dragging: boolean
   dropTarget: boolean
 }) {
+  const navigate = useNavigate()
   return (
     <div
       data-menu-day={day}
@@ -326,16 +333,22 @@ function DayRow({
         <span className={`text-[10px] leading-3 ${weekday === 'CN' ? 'text-rose-200' : 'text-white/50'}`}>{weekday}</span>
         {picked && <span className="absolute top-0.5 right-0.5 text-[10px] leading-3 font-bold text-sky-200">✓</span>}
       </button>
-      {/* Ô Thực đơn: chỉ xem, chạm để mở màn hình Thực đơn của ngày */}
-      <Link
-        to={href}
+      {/* Ô Thực đơn: chỉ xem, chạm để mở màn hình Thực đơn của ngày. KHÔNG dùng thẻ <a> (Link): Safari iOS cho nhấn giữ rồi kéo link
+          (kéo thả gốc của trình duyệt, hiện khung trắng xem trước link) → giành mất thao tác kéo thả thực đơn. */}
+      <div
+        role="link"
+        tabIndex={0}
+        draggable={false}
+        onClick={() => navigate(href)}
+        onKeyDown={(e) => e.key === 'Enter' && navigate(href)}
+        onDragStart={(e) => e.preventDefault()}
         data-menu-cell={day}
         onContextMenu={(e) => e.preventDefault()}
         aria-label={`Thực đơn ngày ${day}: ${value.dishes.map((x) => x.name).join(', ') || 'chưa có'}`}
-        className={`${CELL_TEXT} ${LONG_PRESS_CLASS} block min-h-11 min-w-0 border-l border-white/15 px-2 py-3 break-words transition active:bg-white/15`}
+        className={`${CELL_TEXT} ${LONG_PRESS_CLASS} block min-h-11 min-w-0 cursor-pointer border-l border-white/15 px-2 py-3 break-words transition [-webkit-user-drag:none] active:bg-white/15`}
       >
         {value.dishes.length > 0 ? value.dishes.map((x, i) => <span key={i} className="block">{x.name}</span>) : <span className="text-white/30">+</span>}
-      </Link>
+      </div>
       <Cell label={`Ghi chú ngày ${day}`} value={value.note} template={template} onSave={onSaveNote} />
     </div>
   )

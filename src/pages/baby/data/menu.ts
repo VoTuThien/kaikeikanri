@@ -109,11 +109,12 @@ export async function saveMenuNote(childId: string | null, month: string, day: n
   )
 }
 
-// ĐỔI thực đơn (các món) của 2 ngày trong cùng 1 tháng cho nhau (kéo thả ô Thực đơn ở /baby/foods). Ghi chú của từng ngày giữ nguyên.
+// ĐỔI thực đơn (các món) VÀ GHI CHÚ của 2 ngày trong cùng 1 tháng cho nhau (kéo thả ô Thực đơn ở /baby/foods).
 // Ngày chưa có món = danh sách rỗng (kéo sang ngày trống = chuyển thực đơn sang ngày đó). 1 lần ghi merge cho cả 2 ngày.
 export async function swapDayDishes(childId: string | null, month: string, a: number, b: number, days: MonthMenu, by: Actor) {
   if (a === b) return
   const dishesOf = (d: number) => days[String(d)]?.dishes ?? []
+  const noteOf = (d: number) => days[String(d)]?.note ?? ''
   await commit(
     setDoc(
       doc(menusCol(), menuId(childId, month)),
@@ -121,8 +122,8 @@ export async function swapDayDishes(childId: string | null, month: string, a: nu
         childId: childId ?? 'none',
         month,
         days: {
-          [String(a)]: { dishes: dishesOf(b), menu: deleteField() },
-          [String(b)]: { dishes: dishesOf(a), menu: deleteField() },
+          [String(a)]: { dishes: dishesOf(b), note: noteOf(b), menu: deleteField() },
+          [String(b)]: { dishes: dishesOf(a), note: noteOf(a), menu: deleteField() },
         },
         updatedAt: serverTimestamp(),
         updatedByName: by.name,
