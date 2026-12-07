@@ -1,4 +1,5 @@
-import { doc, onSnapshot, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore'
+import { deleteDoc, doc, onSnapshot, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore'
+import { getPromptDef, loadPromptBody } from '../../../lib/aiPrompts'
 import { askGeminiJson, parseJsonLoose } from '../../../lib/gemini'
 import { familyCol } from '../../../lib/family'
 import { commit, requireDb, type Actor } from '../../../lib/firestore'
@@ -240,16 +241,9 @@ export function useReview(uid: string, childId: string | null, week: string): Re
 export async function classifyFoods(names: string[]): Promise<FoodGroups> {
   const list = [...new Map(names.map((n) => [nameKey(n), cleanName(n)])).values()].filter(Boolean).slice(0, 120)
   if (!list.length) return {}
-  const prompt = [
-    'Bạn là chuyên gia dinh dưỡng trẻ em. Phân loại từng thực phẩm (nguyên liệu hoặc tên món ăn dặm của bé tại Việt Nam) vào 8 NHÓM THỰC PHẨM của WHO:',
-    ...GROUPS.map((g) => `- "${g.id}": ${g.name}`),
-    'Quy tắc: 1 thực phẩm có thể thuộc nhiều nhóm nếu là món gồm nhiều thứ (vd "Cháo trứng" -> ["grain", "egg"]); gia vị, dầu ăn, nước, đường, muối -> []; sữa công thức -> ["dairy"];',
-    'bí đỏ, cà rốt, khoai lang cam, rau ngót, cải bó xôi, xoài chín, đu đủ -> "vitA". Trường "iron" = true nếu là thực phẩm GIÀU SẮT (thịt đỏ, gan, lòng đỏ trứng, cá, tôm, đậu, rau xanh đậm, ngũ cốc bổ sung sắt).',
-    'Chỉ trả về ĐÚNG 1 mảng JSON theo đúng thứ tự, độ dài bằng số thực phẩm, mỗi phần tử dạng {"groups": ["..."], "iron": true/false}. Không giải thích.',
-    '',
-    'Danh sách:',
-    ...list.map((n, i) => `${i + 1}. ${n}`),
-  ].join('\n')
+  const def = getPromptDef('baby_food_classify')!
+  const body = await loadPromptBody('baby_food_classify')
+  const prompt = [def.lockedBefore, body, def.lockedAfter, '', 'Danh sách:', ...list.map((n, i) => `${i + 1}. ${n}`)].join('\n')
   const parsed = parseJsonLoose(await askGeminiJson(prompt, { timeoutMs: REVIEW_TIMEOUT_MS, temperature: 0.1 }))
   if (!Array.isArray(parsed)) throw new Error('AI trả về dữ liệu không đọc được, thử lại sau.')
   const out: FoodGroups = {}
@@ -292,8 +286,10 @@ export async function writeReview(input: {
     .filter((c) => c.iron)
     .map((c) => c.name)
     .slice(0, 30)
+  const def = getPromptDef('baby_weekly_review')!
+  const body = await loadPromptBody('baby_weekly_review')
   const prompt = [
-    'Bạn là chuyên gia dinh dưỡng nhi khoa tại Việt Nam. Hãy đánh giá thực đơn ăn dặm 1 tuần của bé so với khuyến nghị (WHO / Viện Dinh dưỡng Quốc gia) cho đúng độ tuổi.',
+    def.lockedBefore,
     `Tuổi của bé: ${input.ageMonths === null ? 'không rõ' : `${input.ageMonths} tháng`}. ${input.breastfed ? 'Bé còn bú mẹ.' : 'Bé không còn bú mẹ (hoặc không ghi).'}`,
     `Tuần ${shortDate(score.days[0].date)} – ${shortDate(score.days[6].date)}: ${score.daysWithMenu}/7 ngày có thực đơn (thực đơn KHÔNG có số gam, chỉ có tên món và nguyên liệu).`,
     'Thực đơn từng ngày (app đã chấm số nhóm thực phẩm theo 8 nhóm của WHO, đạt khi ≥ 5/8 nhóm):',
@@ -303,12 +299,8 @@ export async function writeReview(input: {
     ironFoods.length ? `Một số thực phẩm giàu sắt gia đình từng dùng: ${ironFoods.join(', ')}.` : '',
     input.knownDishes.length ? `Các món gia đình đã có (ưu tiên gợi ý món mới khác các món này): ${input.knownDishes.slice(0, 60).join(', ')}.` : '',
     '',
-    'Yêu cầu: KHÔNG bịa số calo / số gam (không có dữ liệu). Dựa vào số nhóm, độ đa dạng, sắt, kết cấu phù hợp tuổi. Văn phong ngắn gọn, thân thiện, tiếng Việt.',
-    'Trả về ĐÚNG 1 object JSON:',
-    '{"summary": "2-3 câu nhận xét chung", "strengths": ["điểm tốt", ...] (tối đa 3), "gaps": ["điểm còn thiếu", ...] (tối đa 4),',
-    ` "suggestions": [{"food": "tên thực phẩm nên ăn bổ sung", "group": "1 trong ${GROUPS.map((g) => g.id).join(' / ')}", "reason": "vì sao, 1 câu",`,
-    '   "dishes": [{"name": "tên món ăn dặm phù hợp tuổi", "ingredients": ["Nguyên liệu", ...]}] (1-2 món)}] (3-5 gợi ý, ưu tiên bù nhóm thiếu và sắt)}',
-    'Tên món và nguyên liệu viết hoa chữ cái đầu, ngắn gọn (vd "Cháo thịt bò cải bó xôi", ["Thịt bò", "Cải bó xôi", "Gạo"]). Không giải thích ngoài JSON.',
+    body,
+    def.lockedAfter,
   ]
     .filter(Boolean)
     .join('\n')
@@ -342,4 +334,9 @@ export async function addDishToLib(lib: DishLib, dish: Dish, by: Actor) {
   )
   await commit(batch.commit())
   return true
+}
+
+// Xoá bảng phân loại nhóm thực phẩm WHO đã lưu của gia đình để AI phân loại lại theo prompt mới
+export async function clearFoodGroups() {
+  await commit(deleteDoc(groupsDoc()))
 }

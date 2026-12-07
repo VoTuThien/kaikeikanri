@@ -388,7 +388,7 @@ Ghi lại hoạt động hằng ngày của bé theo time line. **Mỗi gia đì
   **con ăn thế nào** (Ăn hết / Ăn được / Ăn ít / Từ chối, chạm lại để bỏ). Thêm món mới khi đang theo dõi món khác thì nhắc quy tắc 3 ngày.
   Lưu vào `meal` của hoạt động (để trống hết = null; kéo / tách thẻ không đụng tới `meal`). Lưu xong, **món mới tự thêm vào danh sách Thực phẩm** (đang thử, thử lần đầu = ngày của bữa ăn, `recordMealFoods`).
   Khung nhập của thẻ ăn dặm cao hơn nên tự cuộn (`max-h-[62vh]`).
-- [ ] Cài đặt của app Chăm con
+- [x] **Cài đặt của app Chăm con** (`/baby/settings`, `BabySettingsPage`): mục **Prompt AI (chung cả nhà)** (`AiPromptSection` → `/baby/settings/prompt/:promptId`, `AiPromptEditorPage`), gồm 3 prompt: **Trích xuất nguyên liệu món ăn** (`baby_dish_ingredients`), **Phân loại nhóm thực phẩm WHO** (`baby_food_classify`, kèm nút xoá bộ nhớ phân loại `clearFoodGroups`) và **Đánh giá & gợi ý dinh dưỡng tuần** (`baby_weekly_review`). Chỉ chủ gia đình sửa / reset, thành viên khác chỉ xem.
 
 Dữ liệu Firestore (xem `src/pages/baby/data/api.ts`), thuộc gia đình đang chọn:
 - `families/{familyId}/babyCards/{cardId}`: thẻ hoạt động (`name`, `icon`, `color`, `defaultMinutes`)
@@ -471,7 +471,8 @@ Code: `src/pages/note/` (`components.tsx`: `NoteLayout`, `MemberPicker`, `Editab
   **chỉ xem** (avatar người nhận, "Gửi cho …", số thẻ đã xong; không kéo / không xoá — sửa / xoá ở Tạo ghi chú). Chạm mở `/note/inbox/:id?tab=sent`:
   màn hình chi tiết ở chế độ **`readOnly`**: thấy thẻ nào đã xong (ai đánh dấu) và các lần nạp / rút quỹ (chạm nội dung để xem danh sách),
   nhưng **không đánh dấu xong / nạp / rút được** (ô vuông khoá, không có FAB). Ghi chú gửi đến mình vẫn xử lý như cũ.
-- [x] Cài đặt (`/note/settings`): **quỹ mặc định** khi nạp / rút ở Xem ghi chú, chọn là lưu ngay.
+- [x] Cài đặt (`/note/settings`): chia 2 mục rõ ràng — **Cá nhân** (**quỹ mặc định** khi nạp / rút ở Xem ghi chú, chọn là lưu ngay) và **Prompt AI (chung cả nhà)** (`AiPromptSection` → `/note/settings/prompt/:promptId`, `AiPromptEditorPage`, hiện có prompt **Xác định đơn vị tính** `note_unit` kèm nút **Xoá bộ nhớ đơn vị đã lưu** `clearCardUnits` cho chủ gia đình).
+  Mọi prompt AI khai báo tập trung tại `src/lib/aiPrompts.ts` (`families/{familyId}/aiPrompts/{promptId}`, Rules: thành viên đọc, chỉ chủ gia đình sửa / reset; khoá cứng phần mở đầu + định dạng JSON, chỉ lưu phần quy ước tuỳ chỉnh, reset sẽ xoá tài liệu để về mặc định trong code).
 
 Dữ liệu Firestore (xem `src/pages/note/data/api.ts`), thuộc gia đình đang chọn:
 - `families/{familyId}/notes/{noteId}`: ghi chú (`name`, `position` = số thứ tự trong các ghi chú của người nhận, `toUid`, `toName`, `fromUid`, `fromName`, `createdAt`, `items` = mảng thẻ theo thứ tự ưu tiên `{ id, text, qty?, unit?, done, doneByName, money }`;

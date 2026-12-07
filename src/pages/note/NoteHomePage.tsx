@@ -12,7 +12,7 @@ const FEATURES: Feature[] = [
   { icon: '📬', label: 'Xem ghi chú', hint: 'Ghi chú gửi đến bạn', to: '/note/inbox' },
   { icon: '✍️', label: 'Tạo ghi chú', hint: 'Gửi cho người nhà', to: '/note/sent' },
   { icon: '🏷️', label: 'Thẻ ghi chú', hint: 'Gợi ý khi nhập', to: '/note/cards' },
-  { icon: '⚙️', label: 'Cài đặt', hint: 'Quỹ mặc định', to: '/note/settings' },
+  { icon: '⚙️', label: 'Cài đặt', hint: 'Quỹ mặc định, Prompt AI', to: '/note/settings' },
 ]
 
 export function NoteHomePage() {

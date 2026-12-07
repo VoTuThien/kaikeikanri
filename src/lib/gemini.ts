@@ -1,4 +1,5 @@
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
+import { getPromptDef, loadPromptBody } from './aiPrompts'
 import { familyCol } from './family'
 
 // ---- Gemini AI của gia đình: gọi THẲNG TỪ ĐIỆN THOẠI (không có máy chủ) ----
@@ -272,24 +273,11 @@ async function callGemini(
   throw lastError ?? new Error('Tất cả các model Gemini hiện đều quá tải hoặc không khả dụng. Vui lòng thử lại sau.')
 }
 
-function buildUnitPrompt(items: UnitQuery[]): string {
+function buildUnitPrompt(items: UnitQuery[], customBody?: string): string {
+  const def = getPromptDef('note_unit')!
+  const body = customBody?.trim() || def.defaultBody
   const lines = items.map((it, idx) => `${idx + 1}. ${it.text}${it.qty ? ` (số lượng: ${it.qty})` : ''}`).join('\n')
-  return [
-    'Bạn là trợ lý đi chợ gia đình Việt Nam. Hãy xác định ĐƠN VỊ TÍNH ngắn gọn (1-2 từ tiếng Việt, chữ thường) cho từng mục trong danh sách sau.',
-    'Quy ước của gia đình:',
-    '- Quả (bắp, bí đao, bí đỏ, su su, dưa leo, cà chua, chanh, ớt chuông, trái cây...): "trái"',
-    '- Củ (cà rốt, khoai tây, khoai lang, củ cải, hành tây, tỏi, gừng...): "củ"',
-    '- Rau ăn lá (cải ngọt, rau muống, mồng tơi, cải thìa, xà lách, hành lá, ngò...): "bó"',
-    '- Thịt các loại (thịt bò, thịt heo, thịt gà, sườn, ba rọi, thịt bằm...): tính theo tiền -> "ngàn" (vd số lượng 50 nghĩa là 50 ngàn)',
-    '- Cá (cá rô, cá lóc, cá thu, cá hồi...): "con" (nếu có ghi BHX / siêu thị / phi lê / khay thì "khay")',
-    '- Tôm / mực / hải sản nhỏ: "ngàn" hoặc "khay" (nếu số lượng nhỏ <= 5 và không rõ giá thì "khay" hoặc "g")',
-    '- Mì gói / đồ đóng gói dạng bịch: "bịch" (hoặc "gói"); trứng: "quả"; sữa hộp: "hộp" hoặc "lốc"; đậu hũ: "miếng"; bánh mì: "ổ"; gia vị lỏng: "chai"',
-    '- Nếu mục KHÔNG PHẢI sản phẩm/thực phẩm mua sắm (vd việc nhà, đóng tiền, sửa đồ, gọi điện...) thì trả chuỗi rỗng "".',
-    'Chỉ trả về ĐÚNG 1 mảng JSON gồm các chuỗi đơn vị theo đúng thứ tự danh sách, độ dài bằng đúng số mục đầu vào. Không giải thích, không kèm số lượng.',
-    '',
-    'Danh sách:',
-    lines,
-  ].join('\n')
+  return [def.lockedBefore, body, def.lockedAfter, '', 'Danh sách:', lines].join('\n')
 }
 
 function parseUnitArray(raw: string, expected: number): string[] {
@@ -323,10 +311,10 @@ export async function detectUnits(items: UnitQuery[]): Promise<Record<string, st
   if (unique.length === 0) return {}
 
   try {
-    const cfg = await loadGeminiConfig()
+    const [cfg, body] = await Promise.all([loadGeminiConfig(), loadPromptBody('note_unit')])
     if (!cfg?.enabled || !cfg.apiKey) return {}
     const { text } = await callGemini(cfg.apiKey, {
-      contents: [{ role: 'user', parts: [{ text: buildUnitPrompt(unique) }] }],
+      contents: [{ role: 'user', parts: [{ text: buildUnitPrompt(unique, body) }] }],
       generationConfig: {
         temperature: 0.1,
         responseMimeType: 'application/json',
@@ -368,7 +356,9 @@ function cleanIngredient(raw: unknown): string {
   return clipped[0].toLocaleUpperCase('vi') + clipped.slice(1)
 }
 
-export function buildDishIngredientsPrompt(items: DishIngredientQuery[], knownIngredients: string[]): string {
+export function buildDishIngredientsPrompt(items: DishIngredientQuery[], knownIngredients: string[], customBody?: string): string {
+  const def = getPromptDef('baby_dish_ingredients')!
+  const body = customBody?.trim() || def.defaultBody
   const lines = items
     .map((it, idx) => {
       const has = it.existing.length > 0 ? ` (đã có: ${it.existing.join(', ')})` : ' (chưa có nguyên liệu)'
@@ -381,23 +371,7 @@ export function buildDishIngredientsPrompt(items: DishIngredientQuery[], knownIn
       ? `Danh sách tên nguyên liệu gia đình đang dùng (nếu trùng ý thì ưu tiên dùng ĐÚNG cách viết trong danh sách này): ${knownIngredients.slice(0, 100).join(', ')}.`
       : ''
 
-  return [
-    'Bạn là trợ lý lập thực đơn ăn dặm cho bé tại Việt Nam. Hãy đọc tên từng món ăn và trích xuất các NGUYÊN LIỆU CHÍNH có xuất hiện trong tên món nhưng CHƯA CÓ trong mục "đã có" của món đó.',
-    'Quy tắc bắt buộc:',
-    '- CHỈ trích xuất nguyên liệu thực sự có nhắc đến trong tên món ăn (vd "Cháo thịt gà bầu" -> ["Thịt gà", "Bầu"]; "Súp tôm bí đỏ" đã có Tôm -> ["Bí đỏ"]).',
-    '- KHÔNG lặp lại nguyên liệu đã có sẵn trong mục "đã có" (kể cả cách viết đồng nghĩa như "Gà" khi đã có "Thịt gà", hoặc "Bí ngô" khi đã có "Bí đỏ").',
-    '- BỎ QUA từ chỉ cách chế biến / món nền chung (cháo, súp, canh, cơm, xào, hấp, luộc, chiên, nướng, nghiền, rây...) và từ loại thừa (quả, củ, trái, lá, miếng, lát...). Giữ lại ngũ cốc / tinh bột đặc biệt nếu có nêu trong tên (vd yến mạch, khoai lang, khoai tây, hạt sen, đậu xanh, bắp, nui, mì...).',
-    '- KHÔNG tự suy diễn thêm gia vị phụ hay nguyên liệu không nêu trong tên món (không tự thêm gạo, nước, muối, đường, dầu ăn, hành nếu tên món không nhắc tới).',
-    '- Nếu món không còn nguyên liệu mới nào hoặc tên món không nêu rõ nguyên liệu (vd "Bánh flan", "Cháo trắng", "Sữa chua") -> trả mảng rỗng [].',
-    '- Viết hoa chữ cái đầu mỗi nguyên liệu, ngắn gọn, tự nhiên (vd "Thịt gà", "Bầu", "Cải bó xôi", "Cá hồi").',
-    knownLine,
-    'Chỉ trả về ĐÚNG 1 mảng JSON 2 chiều (mảng gồm các mảng chuỗi) theo đúng thứ tự danh sách món, độ dài bằng đúng số món đầu vào. Ví dụ: [["Thịt gà", "Bầu"], []]. Không giải thích thêm.',
-    '',
-    'Danh sách món ăn:',
-    lines,
-  ]
-    .filter(Boolean)
-    .join('\n')
+  return [def.lockedBefore, body, knownLine, def.lockedAfter, '', 'Danh sách món ăn:', lines].filter(Boolean).join('\n')
 }
 
 function parseDishIngredients(raw: string, expected: number): string[][] {
@@ -425,14 +399,14 @@ function parseDishIngredients(raw: string, expected: number): string[][] {
  */
 export async function extractDishIngredients(items: DishIngredientQuery[], knownIngredients: string[] = []): Promise<string[][]> {
   if (items.length === 0) return []
-  const cfg = await loadGeminiConfig()
+  const [cfg, body] = await Promise.all([loadGeminiConfig(), loadPromptBody('baby_dish_ingredients')])
   if (!cfg?.apiKey) {
     throw new Error('Chưa có API Key Gemini. Chủ gia đình vào Quản lý gia đình → Cài đặt gia đình → Gemini AI để thêm.')
   }
   const { text } = await callGemini(
     cfg.apiKey,
     {
-      contents: [{ role: 'user', parts: [{ text: buildDishIngredientsPrompt(items, knownIngredients) }] }],
+      contents: [{ role: 'user', parts: [{ text: buildDishIngredientsPrompt(items, knownIngredients, body) }] }],
       generationConfig: {
         temperature: 0.1,
         responseMimeType: 'application/json',

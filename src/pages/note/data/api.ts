@@ -1,5 +1,7 @@
 import {
+  deleteField,
   doc,
+  getDocs,
   increment,
   runTransaction,
   serverTimestamp,
@@ -559,4 +561,21 @@ export async function deleteCard(id: string, ids: string[]) {
 
 export async function saveNoteSettings(uid: string, settings: Partial<NoteSettings>) {
   await commit(setDoc(noteSettingsDoc(uid), settings, { merge: true }))
+}
+
+// Xoá toàn bộ đơn vị tính đã nhớ (trường `unit`) trên Thẻ ghi chú của gia đình — giữ nguyên thẻ gợi ý và thứ tự.
+// Dùng khi chủ gia đình đổi quy ước prompt đơn vị tính và muốn AI áp dụng quy ước mới cho cả các món cũ.
+export async function clearCardUnits(): Promise<number> {
+  const snap = await getDocs(noteCardsCol())
+  const targets = snap.docs.filter((d) => !!d.data().unit)
+  if (targets.length === 0) return 0
+  const CHUNK = 400
+  for (let i = 0; i < targets.length; i += CHUNK) {
+    const batch = writeBatch(requireDb())
+    for (const d of targets.slice(i, i + CHUNK)) {
+      batch.update(d.ref, { unit: deleteField() })
+    }
+    await commit(batch.commit())
+  }
+  return targets.length
 }

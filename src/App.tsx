@@ -10,6 +10,7 @@ import { FamilySettingsPage, FamilySettingsPageSkeleton } from './pages/family/F
 import { NotificationsPage, NotificationsPageSkeleton } from './pages/family/NotificationsPage'
 import { isFirebaseConfigured } from './lib/firebase'
 import { LauncherPage, LauncherPageSkeleton } from './pages/LauncherPage'
+import { AiPromptEditorPage } from './pages/AiPromptEditorPage'
 import { ProfilePage, ProfilePageSkeleton } from './pages/ProfilePage'
 import { ShortcutPickerPage, ShortcutPickerPageSkeleton } from './pages/ShortcutPickerPage'
 import { SidePage, SidePageSkeleton } from './pages/SidePage'
@@ -20,6 +21,7 @@ import { UpdateWatcher } from './components/UpdatePrompt'
 import { StarField } from './components/StarField'
 import { NotificationBubble } from './components/NotificationBubble'
 import { BabyHomePage } from './pages/baby/BabyHomePage'
+import { BabySettingsPage } from './pages/baby/BabySettingsPage'
 import { CardFormPage } from './pages/baby/CardFormPage'
 import { CardListPage } from './pages/baby/CardListPage'
 import { ChildFormPage } from './pages/baby/ChildFormPage'
@@ -171,6 +173,8 @@ function AppRoutes({ location }: { location?: string }) {
         <Route path="recipes/:id/edit" element={<RecipeFormPage />} />
         <Route path="foods/new" element={<FoodFormPage />} />
         <Route path="foods/:id" element={<FoodFormPage />} />
+        <Route path="settings" element={<BabySettingsPage />} />
+        <Route path="settings/prompt/:promptId" element={<AiPromptEditorPage app="baby" backTo="/baby/settings" />} />
       </Route>
       {/* App Ghi chú */}
       <Route path="/note" element={<NoteLayout />}>
@@ -182,6 +186,7 @@ function AppRoutes({ location }: { location?: string }) {
         <Route path="sent/:id" element={<NoteFormPage />} />
         <Route path="cards" element={<NoteCardsPage />} />
         <Route path="settings" element={<NoteSettingsPage />} />
+        <Route path="settings/prompt/:promptId" element={<AiPromptEditorPage app="note" backTo="/note/settings" />} />
       </Route>
       {/* App Giải trí: menu trò chơi; game Vườn mây toàn màn hình ngang (nút thoát về menu) */}
       <Route path="/giai-tri" element={<GardenLayout />}>

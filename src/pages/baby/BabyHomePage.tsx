@@ -19,7 +19,7 @@ const FEATURES: Feature[] = [
   { icon: '📖', label: 'Nhật ký công thức', hint: 'Công thức ăn dặm', to: '/baby/recipes' },
   { icon: '🥗', label: 'Đánh giá', hint: 'Dinh dưỡng tuần trước', to: '/baby/review' },
   // 9 ô: ô cuối trải hết hàng để lưới không bị lẻ
-  { icon: '⚙️', label: 'Cài đặt', hint: 'Tuỳ chỉnh app Chăm con', wide: true },
+  { icon: '⚙️', label: 'Cài đặt', hint: 'Prompt AI, tuỳ chỉnh', to: '/baby/settings', wide: true },
 ]
 
 export function BabyHomePage() {
