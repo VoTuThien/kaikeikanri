@@ -109,6 +109,29 @@ export async function saveMenuNote(childId: string | null, month: string, day: n
   )
 }
 
+// ĐỔI thực đơn (các món) của 2 ngày trong cùng 1 tháng cho nhau (kéo thả ô Thực đơn ở /baby/foods). Ghi chú của từng ngày giữ nguyên.
+// Ngày chưa có món = danh sách rỗng (kéo sang ngày trống = chuyển thực đơn sang ngày đó). 1 lần ghi merge cho cả 2 ngày.
+export async function swapDayDishes(childId: string | null, month: string, a: number, b: number, days: MonthMenu, by: Actor) {
+  if (a === b) return
+  const dishesOf = (d: number) => days[String(d)]?.dishes ?? []
+  await commit(
+    setDoc(
+      doc(menusCol(), menuId(childId, month)),
+      {
+        childId: childId ?? 'none',
+        month,
+        days: {
+          [String(a)]: { dishes: dishesOf(b), menu: deleteField() },
+          [String(b)]: { dishes: dishesOf(a), menu: deleteField() },
+        },
+        updatedAt: serverTimestamp(),
+        updatedByName: by.name,
+      },
+      { merge: true },
+    ),
+  )
+}
+
 // Các món của 1 ngày (màn hình Thực đơn): thay cả danh sách món của ngày đó, xoá chuỗi `menu` cũ.
 // `added` = các món MỚI THÊM vào ngày này (không có lúc mở màn hình): món nào chưa có trong KHO MÓN ĂN thì thêm vào kho (cùng 1 batch);
 // món đã có trong kho mà kho chưa có nguyên liệu thì điền nguyên liệu vừa nhập. Bỏ món khỏi 1 ngày KHÔNG xoá món khỏi kho.

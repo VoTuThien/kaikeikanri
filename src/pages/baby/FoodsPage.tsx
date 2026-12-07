@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
 import { PageShell, ScrollArea } from '../../components/PageShell'
@@ -9,7 +10,8 @@ import { Skeleton } from '../../components/ui/Skeleton'
 import { SIZE } from '../../components/ui/sizes'
 import { ChildPicker, ChildPickerSkeleton } from './components'
 import { useBaby } from './data/BabyContext'
-import { nameKey, saveMenuNote, useAllMenus, useMonthMenu, type MenuDay, type MonthMenu } from './data/menu'
+import { LONG_PRESS_CLASS } from '../../components/useLongPress'
+import { nameKey, saveMenuNote, swapDayDishes, useAllMenus, useMonthMenu, type MenuDay, type MonthMenu } from './data/menu'
 
 // Thực đơn ăn dặm (/baby/foods, ô "Thực đơn ăn dặm" ở trang chính app Chăm con) của CON ĐANG CHỌN (chọn con trên thanh tiêu đề):
 // - Thanh ‹ Tháng m/yyyy › để chuyển tháng / năm; bảng có đúng 1 hàng cho mỗi ngày của tháng (28 / 29 / 30 / 31 hàng).
@@ -23,6 +25,10 @@ import { nameKey, saveMenuNote, useAllMenus, useMonthMenu, type MenuDay, type Mo
 //   rồi mở Tạo ghi chú (/note/sent/new, app Ghi chú) điền sẵn tên "Nguyên liệu ăn dặm …" + mỗi nguyên liệu 1 thẻ (`ingredientsOf`, router state `prefill`).
 // - Độ rộng cột: kéo 2 tay cầm ở đường phân cách trên hàng tiêu đề. Độ rộng là TỈ LỆ của bề ngang bảng (tổng luôn 100%) nên bảng không bao giờ tràn màn hình;
 //   kéo 1 đường thì 2 cột 2 bên đổi theo, mỗi cột có bề rộng tối thiểu. Lưu ở localStorage `baby-menu-cols` (giữ khi thoát / mở lại).
+// - KÉO THẢ THỰC ĐƠN: nhấn giữ ô Thực đơn (~0,5 giây, ngày đó phải có món) rồi kéo lên / xuống thả vào hàng của ngày khác
+//   → ĐỔI thực đơn (các món) của 2 ngày cho nhau (`swapDayDishes`, 1 lần ghi; ghi chú từng ngày giữ nguyên; thả vào ngày trống = chuyển sang ngày đó).
+//   Trong lúc kéo: thẻ món đi theo ngón tay, hàng sẽ nhận được tô sáng, gần mép trên / dưới bảng thì tự cuộn; chặn cuộn gốc (touchmove không passive).
+//   Chỉ đổi trong tháng đang xem. Chạm nhanh vẫn mở màn hình Thực đơn của ngày.
 // - Chỉ nội dung bảng cuộn dọc, hàng tiêu đề dính trên đầu (quy ước mục 7).
 
 const COLS_KEY = 'baby-menu-cols'
@@ -72,7 +78,25 @@ export function FoodsPage() {
   // Các ngày đã chọn ("YYYY-MM-DD"), để tạo ghi chú nguyên liệu
   const [picked, setPicked] = useState<string[]>([])
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const navigate = useNavigate()
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const daysRef = useRef(days)
+  daysRef.current = days
+  const menuDrag = useMenuDrag(scrollRef, listRef, (day) => (daysRef.current?.[String(day)]?.dishes.length ?? 0) > 0, async (from, to) => {
+    const cur = daysRef.current
+    if (!cur) return
+    setError('')
+    try {
+      await swapDayDishes(child?.id ?? null, month, from, to, cur, actor)
+      setNotice(`Đã đổi thực đơn ngày ${from} ↔ ngày ${to}`)
+      window.setTimeout(() => setNotice(''), 2500)
+    } catch (err) {
+      console.error(err)
+      setError('Không đổi được thực đơn, thử lại sau.')
+    }
+  })
 
   if (loading || !days) return <FoodsPageSkeleton />
 
@@ -96,7 +120,7 @@ export function FoodsPage() {
     <PageShell>
       <AppHeader
         title="Thực đơn ăn dặm"
-        subtitle={picked.length ? `Đã chọn ${picked.length} ngày · chạm ô Ngày để bỏ chọn` : `${filled}/${count} ngày đã có thực đơn`}
+        subtitle={notice || (picked.length ? `Đã chọn ${picked.length} ngày · chạm ô Ngày để bỏ chọn` : `${filled}/${count} ngày đã có thực đơn`)}
         backTo="/baby"
         right={child ? <ChildPicker /> : undefined}
       />
@@ -115,9 +139,9 @@ export function FoodsPage() {
 
       {error && <Alert type="error">{error}</Alert>}
 
-      <ScrollArea className={`${GLASS_CLASS} !p-0`}>
+      <ScrollArea ref={scrollRef} className={`${GLASS_CLASS} !p-0`}>
         <ColumnHeader cols={cols} template={template} onChange={setCols} />
-        <div className={`divide-y divide-white/15 ${FAB_SPACE}`} data-no-swipe>
+        <div ref={listRef} className={`divide-y divide-white/15 ${FAB_SPACE}`} data-no-swipe {...menuDrag.handlers}>
           {Array.from({ length: count }, (_, i) => i + 1).map((d) => (
             <DayRow
               key={`${month}-${d}`}
@@ -129,10 +153,31 @@ export function FoodsPage() {
               picked={picked.includes(`${month}-${String(d).padStart(2, '0')}`)}
               onPick={() => toggle(`${month}-${String(d).padStart(2, '0')}`)}
               onSaveNote={(text) => saveMenuNote(child?.id ?? null, month, d, text, actor)}
+              dragging={menuDrag.drag?.from === d}
+              dropTarget={!!menuDrag.drag && menuDrag.drag.over === d && menuDrag.drag.from !== d}
             />
           ))}
         </div>
       </ScrollArea>
+
+      {menuDrag.drag &&
+        createPortal(
+          <div
+            className="pointer-events-none fixed z-50 w-44 -translate-x-1/2 -translate-y-[115%] border border-white/40 bg-indigo-500/70 px-3 py-2 text-sm leading-5 text-white shadow-2xl backdrop-blur-xl"
+            style={{ left: menuDrag.drag.x, top: menuDrag.drag.y }}
+          >
+            <span className="block text-[11px] leading-4 text-white/70">
+              Ngày {menuDrag.drag.from}
+              {menuDrag.drag.over && menuDrag.drag.over !== menuDrag.drag.from ? ` ↔ ngày ${menuDrag.drag.over}` : ''}
+            </span>
+            {(days[String(menuDrag.drag.from)]?.dishes ?? []).slice(0, 4).map((x, i) => (
+              <span key={i} className="block truncate">
+                {x.name}
+              </span>
+            ))}
+          </div>,
+          document.body,
+        )}
 
       <FabGroup>
         {picked.length > 0 && <Fab icon="cancel" label="Bỏ chọn các ngày" variant="secondary" onClick={() => setPicked([])} />}
@@ -247,6 +292,8 @@ function DayRow({
   picked,
   onPick,
   onSaveNote,
+  dragging,
+  dropTarget,
 }: {
   day: number
   weekday: string
@@ -256,9 +303,17 @@ function DayRow({
   picked: boolean
   onPick: () => void
   onSaveNote: (text: string) => Promise<void>
+  dragging: boolean
+  dropTarget: boolean
 }) {
   return (
-    <div className={`grid min-h-11 transition ${picked ? 'bg-sky-400/20' : ''}`} style={{ gridTemplateColumns: template }}>
+    <div
+      data-menu-day={day}
+      className={`grid min-h-11 transition ${picked ? 'bg-sky-400/20' : ''} ${dragging ? 'opacity-40' : ''} ${
+        dropTarget ? 'bg-amber-300/25 shadow-[inset_0_0_0_2px_rgb(252,211,77)]' : ''
+      }`}
+      style={{ gridTemplateColumns: template }}
+    >
       {/* Ô Ngày: chạm để chọn / bỏ chọn ngày (tạo ghi chú nguyên liệu) */}
       <button
         type="button"
@@ -274,8 +329,10 @@ function DayRow({
       {/* Ô Thực đơn: chỉ xem, chạm để mở màn hình Thực đơn của ngày */}
       <Link
         to={href}
+        data-menu-cell={day}
+        onContextMenu={(e) => e.preventDefault()}
         aria-label={`Thực đơn ngày ${day}: ${value.dishes.map((x) => x.name).join(', ') || 'chưa có'}`}
-        className={`${CELL_TEXT} block min-h-11 min-w-0 border-l border-white/15 px-2 py-3 break-words transition active:bg-white/15`}
+        className={`${CELL_TEXT} ${LONG_PRESS_CLASS} block min-h-11 min-w-0 border-l border-white/15 px-2 py-3 break-words transition active:bg-white/15`}
       >
         {value.dishes.length > 0 ? value.dishes.map((x, i) => <span key={i} className="block">{x.name}</span>) : <span className="text-white/30">+</span>}
       </Link>
@@ -360,4 +417,154 @@ export function FoodsPageSkeleton() {
       <FabSkeleton count={3} />
     </PageShell>
   )
+}
+
+// ---- Kéo thả ô Thực đơn để đổi thực đơn 2 ngày ----
+const HOLD_MS = 450 // nhấn giữ bao lâu thì bắt đầu kéo
+const MOVE_TOL = 8 // dịch ngón tay quá chừng này trước khi đủ lâu = đang cuộn, huỷ nhấn giữ
+const EDGE = 48 // gần mép trên / dưới bảng bao nhiêu px thì tự cuộn
+const EDGE_SPEED = 8
+
+interface MenuDrag {
+  from: number
+  over: number | null
+  x: number
+  y: number
+}
+
+function dayAt(x: number, y: number): number | null {
+  const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-menu-day]')
+  return el ? Number(el.dataset.menuDay) : null
+}
+
+// Nhấn giữ ô Thực đơn rồi kéo; thả vào hàng của ngày khác thì gọi onDrop(từ ngày, sang ngày)
+function useMenuDrag(
+  scrollRef: RefObject<HTMLDivElement | null>,
+  listRef: RefObject<HTMLDivElement | null>,
+  canDrag: (day: number) => boolean,
+  onDrop: (from: number, to: number) => void,
+) {
+  const [drag, setDragState] = useState<MenuDrag | null>(null)
+  const g = useRef<{ day: number; x: number; y: number; mode: 'pending' | 'drag'; timer: number } | null>(null)
+  const cur = useRef<MenuDrag | null>(null)
+  const auto = useRef({ dir: 0, timer: 0 })
+  const suppress = useRef(false)
+  const dropRef = useRef(onDrop)
+  dropRef.current = onDrop
+
+  const setDrag = (v: MenuDrag | null) => {
+    cur.current = v
+    setDragState(v)
+  }
+  const lockScroll = (on: boolean) => {
+    const el = scrollRef.current
+    if (el) el.style.overflowY = on ? 'hidden' : ''
+  }
+  const stopAuto = () => {
+    window.clearInterval(auto.current.timer)
+    auto.current = { dir: 0, timer: 0 }
+  }
+
+  function finish(drop: boolean) {
+    const st = g.current
+    g.current = null
+    if (!st) return
+    window.clearTimeout(st.timer)
+    if (st.mode !== 'drag') return
+    stopAuto()
+    lockScroll(false)
+    const d = cur.current
+    setDrag(null)
+    if (drop && d && d.over !== null && d.over !== d.from) dropRef.current(d.from, d.over)
+  }
+  const finishRef = useRef(finish)
+  finishRef.current = finish
+
+  function moveTo(x: number, y: number) {
+    const d = cur.current
+    if (!d) return
+    setDrag({ ...d, x, y, over: dayAt(x, y) ?? d.over })
+    const r = scrollRef.current?.getBoundingClientRect()
+    auto.current.dir = r ? (y < r.top + EDGE ? -1 : y > r.bottom - EDGE ? 1 : 0) : 0
+    if (auto.current.dir && !auto.current.timer) {
+      auto.current.timer = window.setInterval(() => {
+        const el = scrollRef.current
+        const c = cur.current
+        if (!el || !c || !auto.current.dir) return stopAuto()
+        const max = el.scrollHeight - el.clientHeight
+        const next = Math.max(0, Math.min(max, el.scrollTop + auto.current.dir * EDGE_SPEED))
+        if (Math.abs(next - el.scrollTop) < 0.5) return stopAuto()
+        el.scrollTop = next
+        setDrag({ ...c, over: dayAt(c.x, c.y) ?? c.over })
+      }, 16)
+    }
+  }
+
+  // Đang kéo thì chặn cuộn gốc (iOS cần touchmove không passive); luôn kết thúc được khi thả tay ở bất kỳ đâu
+  useEffect(() => {
+    const el = listRef.current
+    const block = (e: TouchEvent) => {
+      if (g.current?.mode === 'drag') e.preventDefault()
+    }
+    el?.addEventListener('touchmove', block, { passive: false })
+    const move = (e: globalThis.PointerEvent) => {
+      const st = g.current
+      if (!st) return
+      if (st.mode === 'pending') {
+        if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > MOVE_TOL) {
+          window.clearTimeout(st.timer)
+          g.current = null
+        }
+        return
+      }
+      moveTo(e.clientX, e.clientY)
+    }
+    const up = () => finishRef.current(true)
+    const cancel = () => finishRef.current(false)
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', cancel, true)
+    window.addEventListener('touchcancel', cancel, true)
+    window.addEventListener('blur', cancel)
+    return () => {
+      el?.removeEventListener('touchmove', block)
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', cancel, true)
+      window.removeEventListener('touchcancel', cancel, true)
+      window.removeEventListener('blur', cancel)
+      window.clearTimeout(g.current?.timer)
+      stopAuto()
+    }
+  }, [])
+
+  const handlers = {
+    onPointerDown(e: PointerEvent<HTMLDivElement>) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      if (g.current) finish(false)
+      suppress.current = false
+      const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-menu-cell]')
+      const day = cell ? Number(cell.dataset.menuCell) : NaN
+      if (!cell || !canDrag(day)) return
+      const st = { day, x: e.clientX, y: e.clientY, mode: 'pending' as 'pending' | 'drag', timer: 0 }
+      st.timer = window.setTimeout(() => {
+        if (g.current !== st) return
+        st.mode = 'drag'
+        suppress.current = true // thả tay xong không mở link của ô
+        lockScroll(true)
+        navigator.vibrate?.(15)
+        setDrag({ from: day, over: day, x: st.x, y: st.y })
+      }, HOLD_MS)
+      g.current = st
+    },
+    onClickCapture(e: MouseEvent<HTMLDivElement>) {
+      if (suppress.current) {
+        e.preventDefault()
+        e.stopPropagation()
+        suppress.current = false
+      }
+    },
+  }
+
+  return { drag, handlers }
 }
