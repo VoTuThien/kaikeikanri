@@ -277,11 +277,35 @@ export function menuHistory(all: Record<string, MonthMenu>, lib: DishLib = { dis
   }
 }
 
-// Gợi ý khi gõ: chứa chữ đang gõ (không phân biệt dấu / hoa thường), bỏ những cái đã có; chưa gõ gì thì gợi ý những cái dùng gần nhất
-export function suggestNames<T extends { name: string }>(list: T[], text: string, exclude: string[], limit = 4): T[] {
+// Gợi ý khi gõ: chứa chữ đang gõ (không phân biệt dấu / hoa thường), bỏ những mục trong `exclude`;
+// giữ cả mục khớp đúng tên (để chạm chọn lấy nguyên liệu từ kho), xếp ưu tiên khớp sát (đúng tên -> bắt đầu có dấu -> bắt đầu không dấu -> chứa có dấu -> chứa không dấu),
+// trong cùng mức giữ nguyên thứ tự dùng gần nhất. Chưa gõ gì thì hiện các mục gần đây nhất (cuộn được trong khung gợi ý).
+export function suggestNames<T extends { name: string }>(list: T[], text: string, exclude: string[], limit = 24): T[] {
   const used = new Set(exclude.map(nameKey))
+  const raw = nameKey(text)
   const q = foldKey(text)
-  return list.filter((x) => !used.has(nameKey(x.name)) && nameKey(x.name) !== nameKey(text) && foldKey(x.name).includes(q)).slice(0, limit)
+  if (!q) return list.filter((x) => !used.has(nameKey(x.name))).slice(0, Math.min(limit, 12))
+
+  const rank = (name: string): number => {
+    const nk = nameKey(name)
+    const fk = foldKey(name)
+    if (nk === raw || fk === q) return 0
+    if (nk.startsWith(raw)) return 1
+    if (fk.startsWith(q)) return 2
+    if (nk.includes(raw)) return 3
+    if (fk.includes(q)) return 4
+    return -1
+  }
+
+  const matched: { item: T; r: number; idx: number }[] = []
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i]
+    if (used.has(nameKey(x.name))) continue
+    const r = rank(x.name)
+    if (r >= 0) matched.push({ item: x, r, idx: i })
+  }
+  matched.sort((a, b) => a.r - b.r || a.idx - b.idx)
+  return matched.slice(0, limit).map((m) => m.item)
 }
 
 // "2026-11-30" -> "30/11/2026"

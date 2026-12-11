@@ -41,9 +41,10 @@ import {
 //   Chữ đang gõ dở ở ô nguyên liệu cũng được thêm khi lưu. Có thay đổi chưa lưu thì rời màn hình sẽ hỏi (quy ước mục 20).
 
 const WEEKDAY = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7']
-const BLUR_DELAY = 250 // chờ 1 chút sau khi rời ô rồi mới ẩn gợi ý, để chạm vào gợi ý vẫn kịp nhận
 const SQUARE = 'flex h-12 w-12 shrink-0 items-center justify-center border border-white/20 bg-white/10 transition active:scale-95 disabled:opacity-40'
 const TIP = 'flex min-h-9 w-full items-center gap-2 border border-white/15 bg-white/10 px-3 py-1.5 text-left text-sm transition active:scale-[0.98]'
+// Khung danh sách gợi ý cuộn dọc (hiển thị gọn ~4-5 dòng, cuộn mượt để xem hết các gợi ý trùng khớp)
+const TIPS_BOX = 'max-h-52 space-y-1 overflow-y-auto overscroll-contain pr-0.5'
 const CHIP = 'flex h-8 items-center gap-1 border border-emerald-200/30 bg-emerald-400/20 pr-1 pl-2.5 text-sm'
 
 export interface Row {
@@ -123,10 +124,17 @@ function MenuDayForm({
   const update = (key: string, f: (r: Row) => Row) => setRows((list) => list.map((r) => (r.key === key ? f(r) : r)))
 
   const { canonical, namedIngredients } = ingredientNamer(ingredients)
+  const dishByKey = new Map(dishes.map((d) => [d.key, d]))
+  // Khi rời ô tên / bấm Enter: tách nguyên liệu theo dấu "+"; nếu món chưa có nguyên liệu và tên khớp 1 món trong kho thì tự lấy nguyên liệu từ kho
+  function autoIngredients(r: Row): string[] {
+    const fromPlus = namedIngredients(r.name)
+    const fromLib = !r.ingredients.length ? (dishByKey.get(nameKey(r.name))?.ingredients ?? []) : []
+    return uniqueNames([...r.ingredients, ...fromPlus, ...fromLib])
+  }
   function fillFromName(key: string) {
     update(key, (r) => {
-      const add = namedIngredients(r.name)
-      return add.length ? { ...r, ingredients: uniqueNames([...r.ingredients, ...add]) } : r
+      const next = autoIngredients(r)
+      return next.length !== r.ingredients.length ? { ...r, ingredients: next } : r
     })
   }
 
@@ -148,9 +156,9 @@ function MenuDayForm({
     if (i < 0) return
     const cur = { ...rows[i], ...patch }
     if (!cleanName(cur.name)) return // chưa nhập gì: không tạo thêm thẻ trống
-    const add = namedIngredients(cur.name)
+    const nextIngs = autoIngredients(cur)
     const next = [...rows]
-    next[i] = add.length ? { ...cur, ingredients: uniqueNames([...cur.ingredients, ...add]) } : cur
+    next[i] = nextIngs.length !== cur.ingredients.length ? { ...cur, ingredients: nextIngs } : cur
     const after = next[i + 1]
     const empty = after && !cleanName(after.name) && !after.ingredients.length && !after.draft.trim()
     const target = empty ? after : newRow()
@@ -228,7 +236,7 @@ function MenuDayForm({
     const list: Dish[] = []
     const seen = new Set<string>()
     for (const r of rows) {
-      const ings = uniqueNames([...r.ingredients, ...namedIngredients(r.name), ...(cleanName(r.draft) ? [canonical(r.draft)] : [])])
+      const ings = uniqueNames([...autoIngredients(r), ...(cleanName(r.draft) ? [canonical(r.draft)] : [])])
       const name = cleanName(r.name) || ings.join(' + ')
       if (!name || seen.has(nameKey(name))) continue
       seen.add(nameKey(name))
@@ -362,26 +370,26 @@ export function DishCard({
   namePlaceholder?: string
 }) {
   const [active, setActive] = useState<'name' | 'ing' | null>(null)
-  const timer = useRef(0)
+  const cardRef = useRef<HTMLDivElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const ingRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-
-  const focus = (f: 'name' | 'ing') => () => {
-    window.clearTimeout(timer.current)
-    setActive(f)
-  }
-  const blur = (f: 'name' | 'ing') => () => {
-    timer.current = window.setTimeout(() => setActive((a) => (a === f ? null : a)), BLUR_DELAY)
-  }
+  // Đóng khung gợi ý khi chạm RA NGOÀI thẻ món (để người dùng cuộn thoải mái trong danh sách gợi ý trên iPhone mà không bị ẩn khi ô nhập mất focus)
+  useEffect(() => {
+    if (!active) return
+    function onOutside(e: PointerEvent) {
+      if (cardRef.current && !cardRef.current.contains(e.target as Node)) setActive(null)
+    }
+    document.addEventListener('pointerdown', onOutside, true)
+    return () => document.removeEventListener('pointerdown', onOutside, true)
+  }, [active])
 
   const nameTips = active === 'name' ? dishTips(row.name) : []
   const ingTips = active === 'ing' ? ingredientTips(row.draft) : []
   const n = index + 1
 
   return (
-    <div className={`${LIST_CARD} space-y-2 p-3`}>
+    <div ref={cardRef} className={`${LIST_CARD} space-y-2 p-3`}>
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <TextField
@@ -394,12 +402,12 @@ export function DishCard({
             enterKeyHint="next"
             className="font-semibold"
             value={row.name}
-            onChange={(e) => onName(plusOnDoubleSpace(row.name, e.target.value))}
-            onFocus={focus('name')}
-            onBlur={() => {
-              blur('name')()
-              onNameDone()
+            onChange={(e) => {
+              setActive('name')
+              onName(plusOnDoubleSpace(row.name, e.target.value))
             }}
+            onFocus={() => setActive('name')}
+            onBlur={onNameDone}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()
@@ -418,9 +426,9 @@ export function DishCard({
         )}
       </div>
 
-      {/* Gợi ý món đã từng ăn: chọn thì điền luôn nguyên liệu của lần ăn mới nhất */}
+      {/* Gợi ý món trong kho / đã từng ăn (cuộn dọc được): chọn thì điền luôn nguyên liệu */}
       {nameTips.length > 0 && (
-        <div className="space-y-1">
+        <div className={TIPS_BOX} data-no-swipe>
           {nameTips.map((d) => (
             <button
               key={d.key}
@@ -468,9 +476,11 @@ export function DishCard({
             autoComplete="off"
             enterKeyHint="enter"
             value={row.draft}
-            onChange={(e) => onDraft(e.target.value)}
-            onFocus={focus('ing')}
-            onBlur={blur('ing')}
+            onChange={(e) => {
+              setActive('ing')
+              onDraft(e.target.value)
+            }}
+            onFocus={() => setActive('ing')}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()
@@ -492,14 +502,16 @@ export function DishCard({
       </div>
 
       {ingTips.length > 0 && (
-        <div className="space-y-1">
+        <div className={TIPS_BOX} data-no-swipe>
           {ingTips.map((ing) => (
             <button
               key={ing.key}
               type="button"
               className={TIP}
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => onAddIngredient(ing.name)}
+              onClick={() => {
+                onAddIngredient(ing.name)
+                ingRef.current?.focus()
+              }}
             >
               <span className="text-white/50">+</span>
               <span className="min-w-0 flex-1 truncate">{ing.name}</span>
