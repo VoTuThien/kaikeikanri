@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
 import { FIT_CLASS, PageShell, ScrollArea } from '../../components/PageShell'
 import { Alert } from '../../components/ui/Alert'
-import { FAB_SPACE, Fab, FabGroup, FabImage, FabSkeleton, LineIcon } from '../../components/ui/Fab'
+import { FAB_SPACE, Fab, FabGroup, FabImage, FabLink, FabSkeleton, LineIcon } from '../../components/ui/Fab'
 import { LIST_CARD, LIST_CARDS_GAP, LIST_CARDS_SCROLL } from '../../components/ui/listStyle'
 import { GlassPanel } from '../../components/ui/GlassPanel'
 import { Segmented, SegmentedSkeleton } from '../../components/ui/Segmented'
@@ -14,6 +14,7 @@ import { SIZE } from '../../components/ui/sizes'
 import { MoneyField, MoneyFieldSkeleton } from '../../components/ui/MoneyField'
 import { formatMoney, fromDateInputValue } from '../../lib/format'
 import { EmptyState, prefillAmount, prefillDate } from './components'
+import { DailyRunList, useDailyRun } from './DailyOrderPage'
 import { addTransaction, addTransactions } from './data/api'
 import { parseMomo, type MomoTx } from './data/momoParse'
 import { readReceiptText, stopOcr, type OcrProgress } from './data/receipt'
@@ -65,7 +66,7 @@ export function TransactionPage({ kind }: { kind: Kind }) {
 }
 
 function TransactionForm({ kind }: { kind: Kind }) {
-  const { actor, funds, settings, showMoney } = useFund()
+  const { actor, funds, dailyOrders, settings, showMoney } = useFund()
   const [params] = useSearchParams()
   const text = TEXT[kind]
 
@@ -133,9 +134,80 @@ function TransactionForm({ kind }: { kind: Kind }) {
     }
   }
 
-  // Có thông tin chưa lưu (đã nhập số tiền / đã đọc ảnh mà chưa bấm lưu): chấm đỏ trên nút lưu, rời màn hình thì hỏi lại (UnsavedGuard)
-  const dirty = scan ? visible.length > 0 : amount > 0
-  useUnsavedChanges(dirty && !saving, () => (scan ? void saveScan() : submitForm(FORM_ID)))
+  // ---- Chạy nhanh Lệnh hằng ngày (cả Nạp quỹ và Rút quỹ, lọc theo đúng loại) ----
+  const [dailyMode, setDailyMode] = useState(false)
+  const myDaily = useMemo(() => dailyOrders.filter((o) => o.type === kind), [dailyOrders, kind])
+  const dailyRun = useDailyRun(myDaily, dateText)
+
+  async function runDaily() {
+    const msg = await dailyRun.execute()
+    if (msg) {
+      setSuccess(msg)
+      setError('')
+      setDailyMode(false)
+    }
+  }
+
+  // Có thông tin chưa lưu (đã nhập số tiền / đã đọc ảnh / đã sửa tiền lệnh hằng ngày): chấm đỏ trên nút lưu, rời màn hình thì hỏi lại (UnsavedGuard)
+  const dirty = scan ? visible.length > 0 : dailyMode ? dailyRun.hasEditedAmount : amount > 0
+  useUnsavedChanges(dirty && !saving && !dailyRun.running, () =>
+    scan ? void saveScan() : dailyMode ? void runDaily() : submitForm(FORM_ID),
+  )
+
+  if (dailyMode) {
+    const dailyTotal = kind === 'withdraw' ? dailyRun.withdrawTotal : dailyRun.depositTotal
+    const verb = kind === 'withdraw' ? 'Rút' : 'Nạp'
+    return (
+      <PageShell>
+        <AppHeader title={text.title} subtitle={kind === 'withdraw' ? 'Lệnh rút hằng ngày' : 'Lệnh nạp hằng ngày'} backTo="/fund" />
+        <GlassPanel className="space-y-2 !p-3">
+          <TextField id="daily-quick-date" label="Ngày thực thi" type="date" value={dateText} onChange={(e) => setDateText(e.target.value)} />
+          <p className="truncate text-xs leading-5 text-white/65">
+            {myDaily.length === 0
+              ? `Bạn chưa có lệnh ${verb.toLowerCase()} hằng ngày nào`
+              : dailyRun.selectedItems.length > 0
+                ? `Đã chọn ${dailyRun.selectedItems.length}/${myDaily.length} lệnh · ${verb} ${formatMoney(dailyTotal)}`
+                : 'Chưa chọn lệnh nào — chạm vào lệnh để chọn chạy'}
+          </p>
+        </GlassPanel>
+        {dailyRun.error && <Alert type="error">{dailyRun.error}</Alert>}
+        {myDaily.length === 0 ? (
+          <EmptyState
+            icon="🔁"
+            text={
+              kind === 'withdraw'
+                ? 'Bạn chưa có lệnh rút hằng ngày nào. Tạo sẵn các khoản rút mỗi ngày (gửi xe, tiền cơm...) để chạy nhanh tại đây.'
+                : 'Bạn chưa có lệnh nạp hằng ngày nào. Tạo sẵn các khoản nạp mỗi ngày để chạy nhanh tại đây.'
+            }
+            action={{ to: `/fund/daily/new?type=${kind}&returnTo=/fund/${kind}`, label: '+ Tạo lệnh hằng ngày' }}
+          />
+        ) : (
+          <DailyRunList
+            orders={myDaily}
+            runs={dailyRun.runs}
+            isSelected={dailyRun.isSelected}
+            amounts={dailyRun.amounts}
+            onToggle={dailyRun.toggle}
+            onAmountChange={dailyRun.setAmount}
+            onAmountReset={dailyRun.resetAmount}
+          />
+        )}
+        <FabGroup>
+          <Fab icon="cancel" label="Quay lại" variant="secondary" onClick={() => setDailyMode(false)} disabled={dailyRun.running} />
+          <FabLink to={`/fund/daily/new?type=${kind}&returnTo=/fund/${kind}`} icon="add" label="Tạo lệnh hằng ngày" variant="secondary" />
+          {dailyRun.selectedItems.length > 0 && (
+            <Fab
+              icon="save"
+              label={`Thực thi ${dailyRun.selectedItems.length} lệnh`}
+              loading={dailyRun.running}
+              dirty={dailyRun.hasEditedAmount}
+              onClick={() => void runDaily()}
+            />
+          )}
+        </FabGroup>
+      </PageShell>
+    )
+  }
 
   if (scan) {
     const dates = [...new Set(scan.map((r) => `${r.day}/${r.month}`))].join(', ')
@@ -288,6 +360,19 @@ function TransactionForm({ kind }: { kind: Kind }) {
         </form>
       </GlassPanel>
       <FabGroup>
+        {/* Chạy nhanh lệnh hằng ngày của riêng user (lọc theo đúng loại Nạp / Rút) */}
+        <Fab
+          icon="repeat"
+          label={kind === 'withdraw' ? 'Chạy lệnh rút hằng ngày' : 'Chạy lệnh nạp hằng ngày'}
+          variant="secondary"
+          onClick={() => {
+            setError('')
+            setSuccess('')
+            dailyRun.setError('')
+            dailyRun.setSuccess('')
+            setDailyMode(true)
+          }}
+        />
         {/* Rút quỹ: đọc ảnh lịch sử giao dịch (chỉ lấy giao dịch đúng ngày đang chọn) */}
         {kind === 'withdraw' && <FabImage icon="scan" label="Đọc ảnh lịch sử giao dịch" variant="secondary" loading={!!reading} onFile={readImage} />}
         <Fab type="submit" form={FORM_ID} icon="save" label={text.button} loading={saving} dirty={dirty} />
@@ -315,7 +400,7 @@ export function TransactionPageSkeleton({ kind }: { kind: Kind }) {
           <TextFieldSkeleton />
         </div>
       </GlassPanel>
-      <FabSkeleton count={kind === 'withdraw' ? 2 : 1} />
+      <FabSkeleton count={kind === 'withdraw' ? 3 : 2} />
     </PageShell>
   )
 }

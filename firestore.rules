@@ -53,6 +53,10 @@ service cloud.firestore {
       match /transactions/{id} { allow read, write: if isMember(fid); }
       // Lệnh chuyển soạn sẵn và đợt thực thi theo tháng của app Quỹ
       match /fundOrders/{id} { allow read, write: if isMember(fid); }
+      // Lệnh hằng ngày (rút / nạp dùng mỗi ngày) của app Quỹ: dữ liệu RIÊNG của từng thành viên, chỉ chính người đó đọc / sửa
+      match /dailyOrders/{uid}/items/{id} {
+        allow read, write: if isMember(fid) && uid == me();
+      }
       // Thông tin lương (ngày nhận lương, quỹ nhận lương): cả gia đình xem được, mỗi người chỉ sửa của mình
       match /salaryInfo/{uid} {
         allow read: if isMember(fid);

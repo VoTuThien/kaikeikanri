@@ -35,7 +35,15 @@ export function TxDetailPopup({
   onClose: () => void
 }) {
   const transfer = tx.type === 'transfer_out' || tx.type === 'transfer_in'
-  const source = tx.orderId ? 'Lệnh chuyển (Thực thi)' : tx.runId ? 'Lương thực lãnh (Thực thi)' : tx.receipt ? 'Đọc hoá đơn' : ''
+  const source = tx.orderId
+    ? 'Lệnh chuyển (Thực thi)'
+    : tx.dailyOrderId
+      ? 'Lệnh hằng ngày'
+      : tx.runId
+        ? 'Lương thực lãnh (Thực thi)'
+        : tx.receipt
+          ? 'Đọc hoá đơn'
+          : ''
   return createPortal(
     <div data-no-swipe className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
       <div

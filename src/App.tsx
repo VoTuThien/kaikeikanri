@@ -53,6 +53,8 @@ import { ReceiptPage } from './pages/fund/ReceiptPage'
 import { TransferPage } from './pages/fund/TransferPage'
 import { OrderListPage } from './pages/fund/OrderListPage'
 import { OrderFormPage } from './pages/fund/OrderFormPage'
+import { DailyOrderPage } from './pages/fund/DailyOrderPage'
+import { DailyOrderFormPage } from './pages/fund/DailyOrderFormPage'
 import { ExecutePage } from './pages/fund/ExecutePage'
 import { SalaryPage } from './pages/fund/SalaryPage'
 import { StatsPage as FundStatsPage } from './pages/fund/StatsPage'
@@ -139,6 +141,9 @@ function AppRoutes({ location }: { location?: string }) {
         <Route path="orders" element={<OrderListPage />} />
         <Route path="orders/new" element={<OrderFormPage />} />
         <Route path="orders/:id" element={<OrderFormPage />} />
+        <Route path="daily" element={<DailyOrderPage />} />
+        <Route path="daily/new" element={<DailyOrderFormPage />} />
+        <Route path="daily/:id" element={<DailyOrderFormPage />} />
         <Route path="execute" element={<ExecutePage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="history/day" element={<DayChatPage />} />

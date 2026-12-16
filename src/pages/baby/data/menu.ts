@@ -169,6 +169,31 @@ export async function saveDayDishes(childId: string | null, month: string, day: 
   await commit(batch.commit())
 }
 
+// Xoá toàn bộ món ăn của các ngày `dates` ("YYYY-MM-DD", gộp 1 batch theo tháng); giữ nguyên cột Ghi chú của từng ngày và kho món ăn
+export async function clearDaysDishes(childId: string | null, dates: string[], by: Actor) {
+  const byMonth = new Map<string, number[]>()
+  for (const iso of dates) {
+    const month = iso.slice(0, 7)
+    const day = Number(iso.slice(8))
+    if (!month || !day) continue
+    const list = byMonth.get(month) ?? []
+    if (!list.includes(day)) list.push(day)
+    byMonth.set(month, list)
+  }
+  if (byMonth.size === 0) return
+  const batch = writeBatch(requireDb())
+  for (const [month, days] of byMonth) {
+    const dayPatch: Record<string, { dishes: Dish[]; menu: ReturnType<typeof deleteField> }> = {}
+    for (const d of days) dayPatch[String(d)] = { dishes: [], menu: deleteField() }
+    batch.set(
+      doc(menusCol(), menuId(childId, month)),
+      { childId: childId ?? 'none', month, days: dayPatch, updatedAt: serverTimestamp(), updatedByName: by.name },
+      { merge: true },
+    )
+  }
+  await commit(batch.commit())
+}
+
 // ---- Lịch sử món ăn / nguyên liệu (tính từ mọi tháng) ----
 
 export interface DishInfo {

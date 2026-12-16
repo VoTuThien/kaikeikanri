@@ -4,16 +4,18 @@ import { formatMoney } from '../../../lib/format'
 import { familyKey, useLiveQuery } from '../../../lib/liveQuery'
 import type { Actor } from '../../../lib/firestore'
 import { applyDueInterest, fundsCol, settingsDoc, txCol } from './api'
+import { dailyOrdersCol } from './dailyOrders'
 import { nextInterestDate } from './interest'
 import { ordersCol, runDoc, runsCol, salariesCol } from './orders'
-import { DEFAULT_SETTINGS, type Fund, type FundOrder, type FundRun, type FundSettings, type FundTransaction, type Salary, type TxItem } from './types'
+import { DEFAULT_SETTINGS, type DailyOrder, type Fund, type FundOrder, type FundRun, type FundSettings, type FundTransaction, type Salary, type TxItem } from './types'
 
 interface FundData {
-  // Người đang đăng nhập (quỹ và giao dịch là dữ liệu dùng chung, cài đặt là của riêng người này)
+  // Người đang đăng nhập (quỹ và giao dịch là dữ liệu dùng chung, cài đặt và lệnh hằng ngày là của riêng người này)
   actor: Actor
   funds: Fund[]
   transactions: FundTransaction[]
   orders: FundOrder[] // lệnh chuyển soạn sẵn, xếp theo số thứ tự (position 1, 2, 3...)
+  dailyOrders: DailyOrder[] // lệnh hằng ngày của riêng user này, xếp theo số thứ tự (position 1, 2, 3...)
   settings: FundSettings
   loading: boolean
   // Hiển thị số tiền, tự ẩn nếu bật "Ẩn số dư" trong cài đặt
@@ -82,6 +84,24 @@ function sortOrders(list: FundOrder[]): FundOrder[] {
     .map((o, i) => ({ ...o, position: i + 1 }))
 }
 
+function toDailyOrder(id: string, d: DocumentData): DailyOrder {
+  return {
+    id,
+    type: d.type === 'deposit' ? 'deposit' : 'withdraw',
+    fundId: d.fundId ?? '',
+    amount: d.amount ?? 0,
+    note: d.note ?? '',
+    position: d.position ?? Number.MAX_SAFE_INTEGER,
+    createdAt: toDate(d.createdAt),
+  }
+}
+
+function sortDailyOrders(list: DailyOrder[]): DailyOrder[] {
+  return [...list]
+    .sort((a, b) => a.position - b.position || (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0))
+    .map((o, i) => ({ ...o, position: i + 1 }))
+}
+
 function toTransaction(id: string, d: DocumentData): FundTransaction {
   return {
     id,
@@ -95,6 +115,7 @@ function toTransaction(id: string, d: DocumentData): FundTransaction {
     peerFundId: d.peerFundId ?? null,
     pairId: d.pairId ?? null,
     orderId: d.orderId ?? null,
+    dailyOrderId: d.dailyOrderId ?? null,
     runId: d.runId ?? null,
     deleted: !!d.deleted,
     deletedByName: d.deletedByName ?? '',
@@ -135,6 +156,12 @@ export function FundProvider({ actor, children }: { actor: Actor | null; childre
       on(sortOrders(snap.docs.map((d) => toOrder(d.id, d.data(OPTS)))), snap.metadata.fromCache),
     ),
   )
+  // Lệnh hằng ngày: dữ liệu riêng từng user trong gia đình (families/{fid}/dailyOrders/{uid}/items)
+  const dailyOrders = useLiveQuery<DailyOrder[]>(uid ? familyKey('dailyOrders', uid) : null, (on) =>
+    onSnapshot(query(dailyOrdersCol(uid!), orderBy('createdAt', 'asc')), (snap) =>
+      on(sortDailyOrders(snap.docs.map((d) => toDailyOrder(d.id, d.data(OPTS)))), snap.metadata.fromCache),
+    ),
+  )
   const settings = useLiveQuery<FundSettings>(uid ? `user:${uid}:fundSettings` : null, (on) =>
     onSnapshot(settingsDoc(uid!), (snap) => {
       const v = { ...DEFAULT_SETTINGS, ...snap.data() }
@@ -166,8 +193,9 @@ export function FundProvider({ actor, children }: { actor: Actor | null; childre
     funds: funds ?? [],
     transactions: transactions ?? [],
     orders: orders ?? [],
+    dailyOrders: dailyOrders ?? [],
     settings: s,
-    loading: !uid || !funds || !transactions || !orders || !settings,
+    loading: !uid || !funds || !transactions || !orders || !dailyOrders || !settings,
     showMoney: (n) => (s.hideBalance ? '•••••• ₫' : formatMoney(n)),
   }
 

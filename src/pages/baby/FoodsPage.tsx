@@ -11,7 +11,7 @@ import { SIZE } from '../../components/ui/sizes'
 import { ChildPicker, ChildPickerSkeleton } from './components'
 import { useBaby } from './data/BabyContext'
 import { LONG_PRESS_CLASS } from '../../components/useLongPress'
-import { nameKey, saveMenuNote, swapDayDishes, useAllMenus, useMonthMenu, type MenuDay, type MonthMenu } from './data/menu'
+import { clearDaysDishes, nameKey, saveMenuNote, swapDayDishes, useAllMenus, useMonthMenu, type MenuDay, type MonthMenu } from './data/menu'
 
 // Thực đơn ăn dặm (/baby/foods, ô "Thực đơn ăn dặm" ở trang chính app Chăm con) của CON ĐANG CHỌN (chọn con trên thanh tiêu đề):
 // - Thanh ‹ Tháng m/yyyy › để chuyển tháng / năm; bảng có đúng 1 hàng cho mỗi ngày của tháng (28 / 29 / 30 / 31 hàng).
@@ -36,6 +36,8 @@ const COLS_KEY = 'baby-menu-cols'
 const DEFAULT_COLS = [0.17, 0.5, 0.33]
 const MIN_COLS = [0.13, 0.2, 0.18] // tối thiểu: cột Ngày đủ chỗ số + thứ, 2 cột nhập vẫn gõ được
 const HEADER_H = 'h-10'
+// Nền đặc (không trong suốt) cùng tông tím-xanh của app để khi cuộn không lộ chữ các hàng phía dưới
+const HEADER_BG = 'bg-gradient-to-r from-[#4b3f8c] via-[#4a4999] to-[#3f539e]'
 const WEEKDAY = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
 const CELL_TEXT = 'text-sm leading-5'
 const MONTH_BAR = `${SIZE.infoBar} grid grid-cols-[2.5rem_1fr_2.5rem] items-center gap-3 !px-3 !py-0`
@@ -63,6 +65,8 @@ function parseMonth(text: string | null) {
   return { y: now.getFullYear(), m: now.getMonth() }
 }
 const EMPTY_DAY: MenuDay = { dishes: [], note: '' }
+// Nhớ vị trí cuộn của bảng theo con + tháng để quay lại từ màn Thực đơn 1 ngày / Kho món ăn không bị nhảy lên đầu
+const savedScroll = new Map<string, number>()
 
 export function FoodsPage() {
   const { loading, child, actor } = useBaby()
@@ -76,8 +80,10 @@ export function FoodsPage() {
   const days = useMonthMenu(actor.uid, child?.id ?? null, month)
   const all = useAllMenus(actor.uid, child?.id ?? null)
   const [cols, setCols] = useState(loadCols)
-  // Các ngày đã chọn ("YYYY-MM-DD"), để tạo ghi chú nguyên liệu
+  // Các ngày đã chọn ("YYYY-MM-DD"), để tạo ghi chú nguyên liệu hoặc xoá thực đơn
   const [picked, setPicked] = useState<string[]>([])
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const navigate = useNavigate()
@@ -85,6 +91,31 @@ export function FoodsPage() {
   const listRef = useRef<HTMLDivElement>(null)
   const daysRef = useRef(days)
   daysRef.current = days
+  const ready = !loading && !!days
+  const scrollKey = `${child?.id ?? 'none'}:${month}`
+
+  // Khôi phục vị trí cuộn (chạy trong useLayoutEffect sau khi các ô ghi chú con đã đo chiều cao -> không bị giật về đầu trang)
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (!ready || !el) return
+    const y = savedScroll.get(scrollKey) ?? 0
+    el.scrollTop = y
+    if (y > 0 && el.scrollTop !== y) {
+      const raf = window.requestAnimationFrame(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = y
+      })
+      return () => window.cancelAnimationFrame(raf)
+    }
+  }, [ready, scrollKey])
+
+  // Lưu vị trí cuộn của người dùng theo từng con + tháng
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!ready || !el) return
+    const onScroll = () => savedScroll.set(scrollKey, el.scrollTop)
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [ready, scrollKey])
   const menuDrag = useMenuDrag(scrollRef, listRef, (day) => (daysRef.current?.[String(day)]?.dishes.length ?? 0) > 0, async (from, to) => {
     const cur = daysRef.current
     if (!cur) return
@@ -103,6 +134,7 @@ export function FoodsPage() {
 
   const toggle = (date: string) => {
     setError('')
+    setConfirmDelete(false)
     setPicked((list) => (list.includes(date) ? list.filter((x) => x !== date) : [...list, date].sort()))
   }
   function makeNote() {
@@ -110,6 +142,33 @@ export function FoodsPage() {
     const texts = ingredientsOf(all ?? { [month]: days! }, picked)
     if (texts.length === 0) return setError('Các món của những ngày đã chọn chưa có nguyên liệu nào.')
     navigate('/note/sent/new', { state: { prefill: { name: noteName(picked), texts, detectUnits: true, returnTo: `/baby/foods?month=${month}` } } })
+  }
+
+  // Các ngày đã chọn thực sự có món ăn để xoá
+  const allMenus = all ?? { [month]: days! }
+  const pickedWithDishes = picked.filter((iso) => (allMenus[iso.slice(0, 7)]?.[String(Number(iso.slice(8)))]?.dishes.length ?? 0) > 0)
+  const dm = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`
+  const deleteLabel =
+    pickedWithDishes.length === 1 ? `ngày ${dm(pickedWithDishes[0])}` : `${pickedWithDishes.length} ngày đã chọn`
+
+  async function clearPicked() {
+    if (pickedWithDishes.length === 0) return
+    setError('')
+    setDeleting(true)
+    try {
+      await clearDaysDishes(child?.id ?? null, pickedWithDishes, actor)
+      const msg = `Đã xoá toàn bộ thực đơn ${deleteLabel}`
+      setPicked([])
+      setConfirmDelete(false)
+      setNotice(msg)
+      window.setTimeout(() => setNotice(''), 2500)
+    } catch (err) {
+      console.error(err)
+      setError('Xoá thực đơn thất bại, vui lòng thử lại.')
+      setConfirmDelete(false)
+    } finally {
+      setDeleting(false)
+    }
   }
 
   const count = daysIn(ym.y, ym.m)
@@ -139,6 +198,9 @@ export function FoodsPage() {
       </GlassPanel>
 
       {error && <Alert type="error">{error}</Alert>}
+      {confirmDelete && !error && pickedWithDishes.length > 0 && (
+        <Alert type="error">{`Bấm nút xoá lần nữa để xoá toàn bộ món ăn của ${deleteLabel}.`}</Alert>
+      )}
 
       <ScrollArea ref={scrollRef} className={`${GLASS_CLASS} !p-0`}>
         <ColumnHeader cols={cols} template={template} onChange={setCols} />
@@ -186,10 +248,48 @@ export function FoodsPage() {
         )}
 
       <FabGroup>
-        {picked.length > 0 && <Fab icon="cancel" label="Bỏ chọn các ngày" variant="secondary" onClick={() => setPicked([])} />}
-        <FabLink to="/baby/foods/ingredients" icon="ingredient" label="Danh sách nguyên liệu" variant="secondary" />
-        <FabLink to="/baby/foods/dishes" icon="dish" label="Danh sách món ăn" variant="secondary" />
-        <Fab icon="note" label={`Tạo ghi chú nguyên liệu (${picked.length} ngày)`} onClick={makeNote} className={picked.length ? '' : 'opacity-60'} />
+        {confirmDelete ? (
+          <>
+            <Fab icon="cancel" label="Huỷ xoá" variant="secondary" disabled={deleting} onClick={() => setConfirmDelete(false)} />
+            <Fab
+              icon="delete"
+              label={`Xoá toàn bộ thực đơn ${deleteLabel} (xác nhận)`}
+              variant="danger"
+              loading={deleting}
+              onClick={() => void clearPicked()}
+              className="ring-4 ring-rose-300/60"
+            />
+          </>
+        ) : picked.length > 0 ? (
+          <>
+            <Fab
+              icon="cancel"
+              label="Bỏ chọn các ngày"
+              variant="secondary"
+              onClick={() => {
+                setPicked([])
+                setConfirmDelete(false)
+              }}
+            />
+            <Fab
+              icon="delete"
+              label={`Xoá thực đơn ${deleteLabel}`}
+              variant="danger"
+              disabled={pickedWithDishes.length === 0}
+              onClick={() => {
+                setError('')
+                setConfirmDelete(true)
+              }}
+            />
+            <Fab icon="note" label={`Tạo ghi chú nguyên liệu (${picked.length} ngày)`} onClick={makeNote} />
+          </>
+        ) : (
+          <>
+            <FabLink to="/baby/foods/ingredients" icon="ingredient" label="Danh sách nguyên liệu" variant="secondary" />
+            <FabLink to="/baby/foods/dishes" icon="dish" label="Danh sách món ăn" variant="secondary" />
+            <Fab icon="note" label="Tạo ghi chú nguyên liệu (chọn ngày trước)" onClick={makeNote} className="opacity-60" />
+          </>
+        )}
       </FabGroup>
     </PageShell>
   )
@@ -262,8 +362,8 @@ function ColumnHeader({ cols, template, onChange }: { cols: number[]; template: 
 
   const edges = [cols[0], cols[0] + cols[1]]
   return (
-    <div ref={ref} className={`${HEADER_H} sticky top-0 z-10 border-b border-white/25 bg-white/10 backdrop-blur-xl`} data-no-swipe>
-      <div className="grid h-full items-center text-xs leading-4 font-semibold text-white/80" style={{ gridTemplateColumns: template }}>
+    <div ref={ref} className={`${HEADER_H} ${HEADER_BG} sticky top-0 z-20 border-b border-white/25`} data-no-swipe>
+      <div className="grid h-full items-center text-xs leading-4 font-semibold text-white/90" style={{ gridTemplateColumns: template }}>
         <span className="truncate px-2">Ngày</span>
         <span className="truncate border-l border-white/20 px-2">Thực đơn</span>
         <span className="truncate border-l border-white/20 px-2">Ghi chú</span>
@@ -417,7 +517,7 @@ export function FoodsPageSkeleton() {
         <Skeleton className="h-10 w-10 rounded-xl" />
       </GlassPanel>
       <ScrollArea className={`${GLASS_CLASS} !overflow-hidden !p-0`}>
-        <div className={`${HEADER_H} border-b border-white/25 bg-white/10`} />
+        <div className={`${HEADER_H} ${HEADER_BG} border-b border-white/25`} />
         <div className="divide-y divide-white/15">
           {Array.from({ length: 12 }, (_, i) => (
             <div key={i} className="flex h-11 items-center gap-3 px-3">

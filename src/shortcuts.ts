@@ -22,6 +22,7 @@ export const SHORTCUTS: ShortcutEntry[] = [
   { id: 'fund-salary', appId: 'fund', name: 'Lương', icon: '💼', path: '/fund/salary' },
   { id: 'fund-orders', appId: 'fund', name: 'Lệnh chuyển', icon: '📝', path: '/fund/orders' },
   { id: 'fund-execute', appId: 'fund', name: 'Thực thi', icon: '🚀', path: '/fund/execute' },
+  { id: 'fund-daily', appId: 'fund', name: 'Lệnh hằng ngày', icon: '🔁', path: '/fund/daily' },
   { id: 'fund-groups', appId: 'fund', name: 'Nhóm quỹ', icon: '🗂️', path: '/fund/groups' },
   // App Trạng thái
   { id: 'status-live', appId: 'status', name: 'Trạng thái', icon: '👥', path: '/status/live' },

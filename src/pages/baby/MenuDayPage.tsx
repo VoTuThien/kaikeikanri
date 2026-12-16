@@ -113,13 +113,15 @@ function MenuDayForm({
 }) {
   const [rows, setRows] = useState<Row[]>(() => (initial.length ? initial.map(newRow) : [newRow()]))
   const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [extracting, setExtracting] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const backTo = `/baby/foods?month=${month}`
 
   const dirty = useChanged(rows.map(({ name, ingredients, draft }) => ({ name, ingredients, draft })))
-  const leave = useUnsavedChanges(dirty && !saving, () => void save())
+  const leave = useUnsavedChanges(dirty && !saving && !deleting, () => void save())
 
   const update = (key: string, f: (r: Row) => Row) => setRows((list) => list.map((r) => (r.key === key ? f(r) : r)))
 
@@ -253,16 +255,43 @@ function MenuDayForm({
     }
   }
 
+  async function clearDay() {
+    setError('')
+    setNotice('')
+    // Nếu ngày này chưa từng lưu món nào (chỉ đang gõ nháp) thì dọn ngay trên màn hình, không cần ghi Firestore
+    if (initial.length === 0) {
+      setRows([newRow()])
+      setConfirmDelete(false)
+      setNotice('Đã xoá các món đang nhập.')
+      return
+    }
+    setDeleting(true)
+    try {
+      await onSave([])
+      leave(backTo)
+    } catch (err) {
+      console.error(err)
+      setError('Xoá thực đơn thất bại, vui lòng thử lại.')
+      setDeleting(false)
+      setConfirmDelete(false)
+    }
+  }
+
   const count = rows.filter((r) => cleanName(r.name) || r.ingredients.length).length
+  const canDelete = initial.length > 0 || count > 0
+  const dayLabel = `${String(day).padStart(2, '0')}/${month.slice(5)}/${month.slice(0, 4)}`
   return (
     <PageShell>
       <AppHeader
         title="Thực đơn"
-        subtitle={`${WEEKDAY[date.getDay()]}, ${String(day).padStart(2, '0')}/${month.slice(5)}/${month.slice(0, 4)}${childName ? ` · ${childName}` : ''} · ${count} món`}
+        subtitle={`${WEEKDAY[date.getDay()]}, ${dayLabel}${childName ? ` · ${childName}` : ''} · ${count} món`}
         backTo={backTo}
       />
       {error && <Alert type="error">{error}</Alert>}
-      {notice && !error && <Alert type="success">{notice}</Alert>}
+      {confirmDelete && !error && (
+        <Alert type="error">{`Bấm nút xoá lần nữa để xoá toàn bộ món ăn của ngày ${dayLabel}.`}</Alert>
+      )}
+      {notice && !error && !confirmDelete && <Alert type="success">{notice}</Alert>}
       <ScrollArea className={`${LIST_CARDS_SCROLL} ${LIST_CARDS_GAP} ${FAB_SPACE}`}>
         <div className={LIST_CARDS_GAP} data-no-swipe>
           {rows.map((r, i) => (
@@ -292,16 +321,45 @@ function MenuDayForm({
       </ScrollArea>
 
       <FabGroup>
-        <Fab
-          icon="sparkle"
-          label="AI trích xuất nguyên liệu từ tên món"
-          variant="secondary"
-          loading={extracting}
-          disabled={saving}
-          onClick={() => void fillWithAi()}
-        />
-        <Fab icon="add" label="Thêm món" variant="secondary" onClick={addDish} disabled={saving || extracting} />
-        <Fab icon="save" label="Lưu thực đơn" loading={saving} disabled={extracting} dirty={dirty} onClick={() => void save()} />
+        {confirmDelete ? (
+          <>
+            <Fab icon="cancel" label="Huỷ xoá" variant="secondary" disabled={deleting} onClick={() => setConfirmDelete(false)} />
+            <Fab
+              icon="delete"
+              label="Xoá toàn bộ thực đơn ngày này (xác nhận)"
+              variant="danger"
+              loading={deleting}
+              onClick={() => void clearDay()}
+              className="ring-4 ring-rose-300/60"
+            />
+          </>
+        ) : (
+          <>
+            {canDelete && (
+              <Fab
+                icon="delete"
+                label="Xoá toàn bộ thực đơn ngày này"
+                variant="danger"
+                disabled={saving || extracting}
+                onClick={() => {
+                  setError('')
+                  setNotice('')
+                  setConfirmDelete(true)
+                }}
+              />
+            )}
+            <Fab
+              icon="sparkle"
+              label="AI trích xuất nguyên liệu từ tên món"
+              variant="secondary"
+              loading={extracting}
+              disabled={saving}
+              onClick={() => void fillWithAi()}
+            />
+            <Fab icon="add" label="Thêm món" variant="secondary" onClick={addDish} disabled={saving || extracting} />
+            <Fab icon="save" label="Lưu thực đơn" loading={saving} disabled={extracting} dirty={dirty} onClick={() => void save()} />
+          </>
+        )}
       </FabGroup>
     </PageShell>
   )

@@ -27,6 +27,7 @@ export interface FundTransaction {
   peerFundId: string | null // giao dịch chuyển: quỹ bên kia
   pairId: string | null // giao dịch chuyển: id giao dịch còn lại của cặp chuyển đi / nhận về (dữ liệu cũ chưa có)
   orderId: string | null // tạo bởi lệnh chuyển ở màn hình Thực thi
+  dailyOrderId: string | null // tạo bởi lệnh hằng ngày ở màn hình Lệnh hằng ngày hoặc Nạp / Rút quỹ
   runId: string | null // thuộc đợt thực thi (tháng) nào; giao dịch nạp lương thực lãnh có runId mà không có orderId
   deleted: boolean // đã xoá (vẫn hiện trên Tra cứu với nền xám, không tính vào tổng, số dư quỹ đã được hoàn lại)
   deletedByName: string
@@ -58,6 +59,23 @@ export interface FundOrderInput {
 export interface FundOrder extends FundOrderInput {
   id: string
   position: number // số thứ tự chạy (1, 2, 3... liên tục, không trùng); lệnh chạy lần lượt theo số này
+  createdAt: Date | null
+}
+
+// Lệnh hằng ngày (rút / nạp dùng mỗi ngày, dữ liệu RIÊNG của từng user trong gia đình):
+// không lưu ngày; khi thực thi sửa được số tiền (cho lần chạy đó), ghi chú giữ nguyên không sửa được
+export type DailyOrderType = 'withdraw' | 'deposit'
+
+export interface DailyOrderInput {
+  type: DailyOrderType
+  fundId: string
+  amount: number
+  note: string
+}
+
+export interface DailyOrder extends DailyOrderInput {
+  id: string
+  position: number // số thứ tự hiển thị & chạy (1, 2, 3... liên tục, không trùng)
   createdAt: Date | null
 }
 
