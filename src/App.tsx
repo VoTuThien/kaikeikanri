@@ -29,6 +29,7 @@ import { ChildListPage } from './pages/baby/ChildListPage'
 import { BabyLayout } from './pages/baby/components'
 import { FoodFormPage } from './pages/baby/FoodFormPage'
 import { FoodsPage } from './pages/baby/FoodsPage'
+import { MenuDayMealsPage } from './pages/baby/MenuDayMealsPage'
 import { MenuDayPage } from './pages/baby/MenuDayPage'
 import { DishesPage, IngredientsPage } from './pages/baby/MenuListsPage'
 import { DishFormPage } from './pages/baby/DishFormPage'
@@ -166,7 +167,8 @@ function AppRoutes({ location }: { location?: string }) {
         <Route path="growth/report" element={<GrowthReportPage />} />
         <Route path="growth/:id" element={<GrowthFormPage />} />
         <Route path="foods" element={<FoodsPage />} />
-        <Route path="foods/day/:date" element={<MenuDayPage />} />
+        <Route path="foods/day/:date" element={<MenuDayMealsPage />} />
+        <Route path="foods/day/:date/:mealId" element={<MenuDayPage />} />
         <Route path="foods/dishes" element={<DishesPage />} />
         <Route path="foods/ingredients" element={<IngredientsPage />} />
         <Route path="foods/dishes/new" element={<DishFormPage />} />

@@ -11,7 +11,7 @@ import { familyKey, useLiveQuery } from './liveQuery'
 // - Phần mở đầu (`lockedBefore`) và phần định dạng JSON / đầu vào (`lockedAfter`, `inputPreview`) bị KHOÁ CỨNG trong code để không bao giờ hỏng parser.
 // - Sau này nhóm (app con) nào thêm tính năng AI chỉ cần khai báo thêm 1 mục vào `AI_PROMPTS` là tự hiện trong màn Cài đặt của nhóm đó.
 
-export type AiPromptId = 'note_unit' | 'baby_dish_ingredients' | 'baby_food_classify' | 'baby_weekly_review'
+export type AiPromptId = 'note_unit' | 'baby_dish_ingredients' | 'baby_meal_photo_dishes' | 'baby_food_classify' | 'baby_weekly_review'
 export type AiPromptApp = 'note' | 'baby'
 
 export interface AiPromptDef {
@@ -80,6 +80,27 @@ export const AI_PROMPTS: AiPromptDef[] = [
       'Chỉ trả về ĐÚNG 1 mảng JSON 2 chiều (mảng gồm các mảng chuỗi) theo đúng thứ tự danh sách món, độ dài bằng đúng số món đầu vào. Ví dụ: [["Thịt gà", "Bầu"], []]. Không giải thích thêm.',
     inputPreview:
       'Danh sách tên nguyên liệu gia đình đang dùng: <tự động lấy từ thực đơn>.\nDanh sách món ăn:\n1. <tên món> (đã có: <nguyên liệu hiện có>)',
+  },
+  {
+    id: 'baby_meal_photo_dishes',
+    app: 'baby',
+    title: 'Nhận diện món ăn từ hình ảnh',
+    description: 'Quy tắc AI nhìn ảnh buổi ăn dặm để tạo danh sách món ăn và nguyên liệu',
+    lockedBefore:
+      'Bạn là trợ lý lập thực đơn ăn dặm cho bé tại Việt Nam. Hãy quan sát các hình ảnh bữa ăn dặm được gửi kèm và liệt kê các MÓN ĂN cùng NGUYÊN LIỆU CHÍNH có trong bữa ăn đó.',
+    defaultBody: [
+      'Quy tắc nhận diện:',
+      '- Liệt kê mỗi món ăn trong khay / bát thành 1 mục riêng (vd cháo, súp, rau củ hấp, thịt/cá, trái cây, bánh, sữa chua...).',
+      '- Tên món ngắn gọn, tự nhiên bằng tiếng Việt, viết hoa chữ cái đầu (vd "Cháo thịt gà bí đỏ", "Bông cải xanh hấp", "Chuối chín").',
+      '- Nếu có nhiều hình chụp cùng 1 bữa ăn (góc chụp khác nhau), hãy gộp lại thành 1 danh sách duy nhất, KHÔNG lặp lại món đã liệt kê.',
+      '- Với mỗi món, liệt kê các nguyên liệu chính nhận thấy rõ (không tự thêm gia vị chung như nước, muối, dầu ăn).',
+      '- Nếu món hoặc nguyên liệu trùng ý với danh sách quen thuộc của gia đình gửi kèm, ưu tiên dùng đúng cách viết trong danh sách đó.',
+      '- Nếu ảnh không phải đồ ăn hoặc quá mờ không nhận diện được món nào thì trả mảng rỗng [].',
+    ].join('\n'),
+    lockedAfter:
+      'Chỉ trả về ĐÚNG 1 mảng JSON gồm các object dạng {"name": "Tên món", "ingredients": ["Nguyên liệu 1", "Nguyên liệu 2"]}. Không giải thích thêm.',
+    inputPreview:
+      'Kèm 1–2 hình ảnh buổi ăn + danh sách món ăn và nguyên liệu quen thuộc của gia đình.',
   },
   {
     id: 'baby_food_classify',

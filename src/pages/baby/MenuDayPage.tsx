@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Navigate, useParams } from 'react-router-dom'
+import { Navigate, useLocation, useParams } from 'react-router-dom'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
 import { PageShell, ScrollArea } from '../../components/PageShell'
 import { Alert } from '../../components/ui/Alert'
@@ -8,15 +8,15 @@ import { FAB_SPACE, Fab, FabGroup, FabSkeleton, LineIcon } from '../../component
 import { LIST_CARD, LIST_CARDS_GAP, LIST_CARDS_SCROLL } from '../../components/ui/listStyle'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { TextField } from '../../components/ui/TextField'
-import { useChanged, useUnsavedChanges } from '../../components/UnsavedGuard'
-import { extractDishIngredients } from '../../lib/gemini'
+import { useUnsavedChanges } from '../../components/UnsavedGuard'
+import { extractDishIngredients, type RecognizedDish } from '../../lib/gemini'
 import { useBaby } from './data/BabyContext'
 import {
   cleanName,
   dateLabel,
   menuHistory,
   nameKey,
-  saveDayDishes,
+  saveMealDishes,
   suggestNames,
   uniqueNames,
   useAllMenus,
@@ -62,11 +62,12 @@ function parseDate(text: string | undefined) {
   if (!m) return null
   const d = new Date(+m[1], +m[2] - 1, +m[3])
   if (d.getMonth() !== +m[2] - 1) return null
-  return { month: `${m[1]}-${m[2]}`, day: +m[3], date: d }
+  return { iso: text!, month: `${m[1]}-${m[2]}`, day: +m[3], date: d }
 }
 
 export function MenuDayPage() {
-  const { date } = useParams()
+  const { date, mealId } = useParams()
+  const location = useLocation()
   const parsed = parseDate(date)
   const { loading, child, actor } = useBaby()
   const childId = child?.id ?? null
@@ -75,57 +76,119 @@ export function MenuDayPage() {
   const library = useDishLibrary(actor.uid)
   if (!parsed) return <Navigate to="/baby/foods" replace />
   if (loading || !days || !all || !library) return <MenuDayPageSkeleton />
+
+  const meals = days[String(parsed.day)]?.meals ?? []
+  const meal = mealId ? meals.find((m) => m.id === mealId) : meals[0]
+  if (!meal) return <Navigate to={`/baby/foods/day/${parsed.iso}`} replace />
+
+  const aiDishes = ((location.state as { aiDishes?: RecognizedDish[] } | null)?.aiDishes ?? []).filter((d) => cleanName(d.name))
   const history = menuHistory(all, library)
+
   return (
     <MenuDayForm
-      key={`${childId}-${date}`}
+      key={`${childId}-${parsed.iso}-${meal.id}`}
       {...parsed}
+      mealName={meal.name}
       childName={child?.nickname || child?.name || ''}
-      initial={days[String(parsed.day)]?.dishes ?? []}
+      initial={meal.dishes}
+      aiPrefill={aiDishes}
       dishes={history.dishes}
       ingredients={history.ingredients}
       onSave={(list) => {
-        const before = new Set((days[String(parsed.day)]?.dishes ?? []).map((d) => nameKey(d.name)))
-        return saveDayDishes(childId, parsed.month, parsed.day, list, actor, library, list.filter((d) => !before.has(nameKey(d.name))))
+        const before = new Set(meal.dishes.map((d) => nameKey(d.name)))
+        return saveMealDishes(
+          childId,
+          parsed.month,
+          parsed.day,
+          meals,
+          meal.id,
+          list,
+          actor,
+          library,
+          list.filter((d) => !before.has(nameKey(d.name))),
+        )
       }}
     />
   )
 }
 
+function mergeAiDishes(initial: Dish[], aiPrefill: RecognizedDish[], canonical: (t: string) => string): { list: Dish[]; added: number } {
+  if (aiPrefill.length === 0) return { list: initial, added: 0 }
+  const out = initial.map((d) => ({ name: d.name, ingredients: [...d.ingredients] }))
+  const index = new Map(out.map((d, i) => [nameKey(d.name), i]))
+  let added = 0
+  for (const d of aiPrefill) {
+    const name = cleanName(d.name)
+    if (!name) continue
+    const ings = uniqueNames(d.ingredients.map(canonical))
+    const i = index.get(nameKey(name))
+    if (i === undefined) {
+      index.set(nameKey(name), out.length)
+      out.push({ name, ingredients: ings })
+      added += 1
+    } else if (ings.length > 0) {
+      const merged = uniqueNames([...out[i].ingredients, ...ings])
+      if (merged.length > out[i].ingredients.length) {
+        out[i] = { ...out[i], ingredients: merged }
+        added += 1
+      }
+    }
+  }
+  return { list: out, added }
+}
+
+function serializeDishes(rows: Array<{ name: string; ingredients: string[]; draft?: string }>) {
+  return JSON.stringify(
+    rows
+      .map((r) => ({ name: cleanName(r.name), ingredients: r.ingredients, draft: cleanName(r.draft ?? '') }))
+      .filter((r) => r.name || r.ingredients.length > 0 || r.draft),
+  )
+}
+
 function MenuDayForm({
+  iso,
   month,
   day,
   date,
+  mealName,
   childName,
   initial,
+  aiPrefill,
   dishes,
   ingredients,
   onSave,
 }: {
+  iso: string
   month: string
   day: number
   date: Date
+  mealName: string
   childName: string
   initial: Dish[]
+  aiPrefill: RecognizedDish[]
   dishes: DishInfo[]
   ingredients: IngredientInfo[]
   onSave: (list: Dish[]) => Promise<void>
 }) {
-  const [rows, setRows] = useState<Row[]>(() => (initial.length ? initial.map(newRow) : [newRow()]))
+  const { canonical, namedIngredients } = ingredientNamer(ingredients)
+  const initialSig = serializeDishes(initial)
+  const [initMerged] = useState(() => mergeAiDishes(initial, aiPrefill, canonical))
+  const [rows, setRows] = useState<Row[]>(() => (initMerged.list.length ? initMerged.list.map(newRow) : [newRow()]))
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [extracting, setExtracting] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const backTo = `/baby/foods?month=${month}`
+  const [notice, setNotice] = useState(() =>
+    initMerged.added > 0 ? `AI đã gợi ý ${initMerged.added} món từ hình ảnh — kiểm tra lại rồi bấm Lưu nhé.` : '',
+  )
+  const backTo = `/baby/foods/day/${iso}`
 
-  const dirty = useChanged(rows.map(({ name, ingredients, draft }) => ({ name, ingredients, draft })))
+  const dirty = serializeDishes(rows) !== initialSig
   const leave = useUnsavedChanges(dirty && !saving && !deleting, () => void save())
 
   const update = (key: string, f: (r: Row) => Row) => setRows((list) => list.map((r) => (r.key === key ? f(r) : r)))
 
-  const { canonical, namedIngredients } = ingredientNamer(ingredients)
   const dishByKey = new Map(dishes.map((d) => [d.key, d]))
   // Khi rời ô tên / bấm Enter: tách nguyên liệu theo dấu "+"; nếu món chưa có nguyên liệu và tên khớp 1 món trong kho thì tự lấy nguyên liệu từ kho
   function autoIngredients(r: Row): string[] {
@@ -283,13 +346,13 @@ function MenuDayForm({
   return (
     <PageShell>
       <AppHeader
-        title="Thực đơn"
+        title={mealName}
         subtitle={`${WEEKDAY[date.getDay()]}, ${dayLabel}${childName ? ` · ${childName}` : ''} · ${count} món`}
         backTo={backTo}
       />
       {error && <Alert type="error">{error}</Alert>}
       {confirmDelete && !error && (
-        <Alert type="error">{`Bấm nút xoá lần nữa để xoá toàn bộ món ăn của ngày ${dayLabel}.`}</Alert>
+        <Alert type="error">{`Bấm nút xoá lần nữa để xoá toàn bộ món ăn của ${mealName} (${dayLabel}).`}</Alert>
       )}
       {notice && !error && !confirmDelete && <Alert type="success">{notice}</Alert>}
       <ScrollArea className={`${LIST_CARDS_SCROLL} ${LIST_CARDS_GAP} ${FAB_SPACE}`}>

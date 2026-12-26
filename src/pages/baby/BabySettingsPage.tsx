@@ -37,7 +37,7 @@ export function BabySettingsPageSkeleton() {
     <PageShell>
       <AppHeaderSkeleton />
       <ScrollArea className="space-y-4 !overflow-hidden">
-        <AiPromptSectionSkeleton count={3} />
+        <AiPromptSectionSkeleton count={4} />
         <GlassPanel className={`${PANEL_CLASS} space-y-1`}>
           <Skeleton className={`${SIZE.sectionTitle} w-44`} />
           <Skeleton className={`${INFO_HEIGHT} w-full`} />

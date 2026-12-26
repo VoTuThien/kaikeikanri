@@ -79,8 +79,9 @@ service cloud.firestore {
       match /growth/{id} { allow read, write: if isMember(fid); }
       // App Chăm con, ăn dặm: danh sách thực phẩm đã thử của từng con (đang thử / ăn được / có phản ứng)
       match /babyFoods/{id} { allow read, write: if isMember(fid); }
-      // Thực đơn ăn dặm theo tháng của từng con
+      // Thực đơn ăn dặm theo tháng của từng con và ảnh bữa ăn tách riêng (mỗi ảnh 1 tài liệu để không chạm giới hạn 1MB)
       match /babyMenus/{id} { allow read, write: if isMember(fid); }
+      match /babyMenuPhotos/{id} { allow read, write: if isMember(fid); }
       match /babyDishLib/{id} { allow read, write: if isMember(fid); }
       match /babyFoodGroups/{id} { allow read, write: if isMember(fid); }
       match /babyReviews/{id} { allow read, write: if isMember(fid); }

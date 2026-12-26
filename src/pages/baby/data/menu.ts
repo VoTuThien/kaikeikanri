@@ -3,27 +3,56 @@ import { familyCol } from '../../../lib/family'
 import { commit, requireDb, type Actor } from '../../../lib/firestore'
 import { familyKey, useLiveQuery } from '../../../lib/liveQuery'
 
-// Thực đơn ăn dặm theo THÁNG của từng con (màn hình /baby/foods):
+// Thực đơn ăn dặm theo THÁNG của từng con (màn hình /baby/foods — lịch tháng):
 //   families/{familyId}/babyMenus/{childId}_{YYYY-MM}
-//     { childId, month "YYYY-MM", days: { "1": { dishes: [{ name, ingredients: string[] }], note }, …, "31": … }, updatedAt, updatedByName }
-// Mỗi ngày 1 mục riêng trong `days` (ghi bằng merge → sửa ngày này không đè ngày khác); mỗi tháng 1 tài liệu riêng nên dữ liệu các tháng giữ nguyên.
-// Chưa thêm con nào thì childId = "none".
-// Dữ liệu cũ (trước 30/11/2026) lưu thực đơn là 1 chuỗi `menu`: đọc được bằng `parseMenuText` (mỗi dòng 1 món; "A + B" = món có nguyên liệu A, B),
-// lưu lại từ màn hình Thực đơn thì ghi `dishes` và xoá `menu`.
-// Danh sách MÓN ĂN / NGUYÊN LIỆU không lưu riêng: tính từ mọi tháng của con (`menuHistory`), dùng cho 2 màn hình danh sách + gợi ý khi nhập.
+//     { childId, month "YYYY-MM",
+//       days: {
+//         "1": {
+//           meals: [{ id, name, note, dishes: [{ name, ingredients: string[] }], photoIds: string[] }],
+//           dishes: [{ name, ingredients: string[] }]  // tổng hợp từ mọi buổi trong ngày (giữ tương thích cho Đánh giá tuần, Kho món, Ghi chú)
+//         },
+//         ...
+//       },
+//       updatedAt, updatedByName }
+//   families/{familyId}/babyMenuPhotos/{photoId}   MỖI ẢNH 1 TÀI LIỆU (tối đa 2 ảnh / buổi):
+//     { dayKey: "{childId}_{YYYY-MM-DD}", mealId, data (data URL JPEG ≤ 900px ~80–100KB), createdAt, createdByName }
+//     Màn hình Lịch tháng KHÔNG tải collection ảnh; chỉ khi bấm vào 1 ngày mới tải các ảnh của đúng ngày đó.
+// Tương thích ngược: dữ liệu cũ trước khi chia buổi chỉ có `dishes` / `menu` / `note` ở cấp ngày → tự hiển thị thành 1 buổi mặc định "Cữ 1".
+
+export const MAX_MEAL_PHOTOS = 2
 
 export interface Dish {
   name: string
   ingredients: string[]
 }
+
+export interface MealEntry {
+  id: string
+  name: string
+  note: string
+  dishes: Dish[]
+  photoIds: string[]
+}
+
 export interface MenuDay {
   dishes: Dish[]
   note: string
+  meals: MealEntry[]
 }
+
+export interface MenuPhoto {
+  id: string
+  mealId: string
+  data: string
+}
+
 export type MonthMenu = Record<string, MenuDay> // khoá = số ngày "1".."31"
 
 export const menusCol = () => familyCol('babyMenus')
+export const menuPhotosCol = () => familyCol('babyMenuPhotos')
 const menuId = (childId: string | null, month: string) => `${childId ?? 'none'}_${month}`
+export const dayKeyOf = (childId: string | null, isoDate: string) => `${childId ?? 'none'}_${isoDate}`
+export const createMealId = () => `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
 
 // Chuẩn hoá để so trùng / tìm kiếm: bỏ khoảng trắng thừa, không phân biệt hoa thường, bỏ dấu ("ca rot" vẫn ra "Cà rốt")
 export const nameKey = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase()
@@ -65,12 +94,50 @@ function toDish(v: unknown): Dish | null {
   return { name, ingredients: uniqueNames((Array.isArray(d?.ingredients) ? d.ingredients : []).map((s) => cleanName(String(s)))) }
 }
 
+function toMeal(v: unknown, idx: number): MealEntry | null {
+  const m = v as Partial<MealEntry> | null
+  if (!m || typeof m !== 'object') return null
+  const id = String(m.id ?? '').trim() || `c${idx + 1}`
+  const name = cleanName(String(m.name ?? '')) || `Cữ ${idx + 1}`
+  const note = String(m.note ?? '')
+  const dishes = Array.isArray(m.dishes) ? m.dishes.map(toDish).filter((x): x is Dish => !!x) : []
+  const photoIds = Array.isArray(m.photoIds)
+    ? m.photoIds
+        .map((x) => String(x ?? '').trim())
+        .filter(Boolean)
+        .slice(0, MAX_MEAL_PHOTOS)
+    : []
+  return { id, name, note, dishes, photoIds }
+}
+
+// Gom toàn bộ món của tất cả buổi ăn trong 1 ngày (gộp nguyên liệu nếu 2 buổi ăn cùng 1 món)
+export function flattenMealsDishes(meals: MealEntry[]): Dish[] {
+  const map = new Map<string, Dish>()
+  for (const meal of meals) {
+    for (const dish of meal.dishes) {
+      const k = nameKey(dish.name)
+      if (!k) continue
+      const prev = map.get(k)
+      if (!prev) map.set(k, { name: dish.name, ingredients: uniqueNames(dish.ingredients) })
+      else map.set(k, { name: prev.name, ingredients: uniqueNames([...prev.ingredients, ...dish.ingredients]) })
+    }
+  }
+  return [...map.values()]
+}
+
 function toDays(d: DocumentData | undefined): MonthMenu {
   const out: MonthMenu = {}
-  const days = (d?.days ?? {}) as Record<string, { dishes?: unknown; menu?: unknown; note?: unknown }>
+  const days = (d?.days ?? {}) as Record<string, { meals?: unknown; dishes?: unknown; menu?: unknown; note?: unknown }>
   for (const [k, v] of Object.entries(days)) {
-    const dishes = Array.isArray(v?.dishes) ? v.dishes.map(toDish).filter((x): x is Dish => !!x) : parseMenuText(String(v?.menu ?? ''))
-    out[k] = { dishes, note: String(v?.note ?? '') }
+    if (Array.isArray(v?.meals)) {
+      const meals = v.meals.map((m, idx) => toMeal(m, idx)).filter((x): x is MealEntry => !!x)
+      out[k] = { meals, dishes: flattenMealsDishes(meals), note: String(v?.note ?? '') }
+    } else {
+      const dishes = Array.isArray(v?.dishes) ? v.dishes.map(toDish).filter((x): x is Dish => !!x) : parseMenuText(String(v?.menu ?? ''))
+      const note = String(v?.note ?? '')
+      const meals: MealEntry[] = dishes.length > 0 || note.trim() ? [{ id: 'c1', name: 'Cữ 1', note, dishes, photoIds: [] }] : []
+      out[k] = { meals, dishes, note }
+    }
   }
   return out
 }
@@ -98,80 +165,253 @@ export function useAllMenus(uid: string, childId: string | null): Record<string,
   )
 }
 
-// Ghi chú của 1 ngày; merge nên chỉ đổi đúng ô đó
-export async function saveMenuNote(childId: string | null, month: string, day: number, value: string, by: Actor) {
+// Ảnh của TẤT CẢ buổi ăn trong 1 ngày (chỉ tải khi mở màn hình ngày đó). null = đang tải.
+export function useDayPhotos(uid: string, childId: string | null, isoDate: string | null): MenuPhoto[] | null {
+  const key = isoDate ? dayKeyOf(childId, isoDate) : null
+  return useLiveQuery<MenuPhoto[]>(uid && key ? familyKey(`babyMenuPhotos:${key}`) : null, (on) =>
+    onSnapshot(query(menuPhotosCol(), where('dayKey', '==', key!)), (snap) => {
+      const list: MenuPhoto[] = snap.docs
+        .map((d) => {
+          const v = d.data()
+          return { id: d.id, mealId: String(v.mealId ?? ''), data: String(v.data ?? '') }
+        })
+        .filter((p) => p.data)
+      on(list, snap.metadata.fromCache)
+    }),
+  )
+}
+
+function dayPayload(meals: MealEntry[]) {
+  return {
+    meals: meals.map((m) => ({
+      id: m.id,
+      name: cleanName(m.name) || 'Cữ ăn',
+      note: m.note,
+      dishes: m.dishes,
+      photoIds: m.photoIds.slice(0, MAX_MEAL_PHOTOS),
+    })),
+    dishes: flattenMealsDishes(meals),
+    note: deleteField(),
+    menu: deleteField(),
+  }
+}
+
+// Ghi lại toàn bộ danh sách buổi ăn của 1 ngày (tự đồng bộ `dishes` để Đánh giá tuần / Kho món / Ghi chú đọc luôn)
+export async function saveDayMeals(childId: string | null, month: string, day: number, meals: MealEntry[], by: Actor) {
   await commit(
     setDoc(
       doc(menusCol(), menuId(childId, month)),
-      { childId: childId ?? 'none', month, days: { [String(day)]: { note: value } }, updatedAt: serverTimestamp(), updatedByName: by.name },
+      { childId: childId ?? 'none', month, days: { [String(day)]: dayPayload(meals) }, updatedAt: serverTimestamp(), updatedByName: by.name },
       { merge: true },
     ),
   )
 }
 
-// ĐỔI thực đơn (các món) VÀ GHI CHÚ của 2 ngày trong cùng 1 tháng cho nhau (kéo thả ô Thực đơn ở /baby/foods).
-// Ngày chưa có món = danh sách rỗng (kéo sang ngày trống = chuyển thực đơn sang ngày đó). 1 lần ghi merge cho cả 2 ngày.
-export async function swapDayDishes(childId: string | null, month: string, a: number, b: number, days: MonthMenu, by: Actor) {
-  if (a === b) return
-  const dishesOf = (d: number) => days[String(d)]?.dishes ?? []
-  const noteOf = (d: number) => days[String(d)]?.note ?? ''
-  await commit(
-    setDoc(
-      doc(menusCol(), menuId(childId, month)),
+export async function addMealToDay(childId: string | null, month: string, day: number, current: MealEntry[], name: string, by: Actor): Promise<MealEntry> {
+  const meal: MealEntry = {
+    id: createMealId(),
+    name: cleanName(name) || `Cữ ${current.length + 1}`,
+    note: '',
+    dishes: [],
+    photoIds: [],
+  }
+  await saveDayMeals(childId, month, day, [...current, meal], by)
+  return meal
+}
+
+export async function renameMeal(childId: string | null, month: string, day: number, current: MealEntry[], mealId: string, name: string, by: Actor) {
+  const trimmed = cleanName(name)
+  if (!trimmed) return
+  const next = current.map((m) => (m.id === mealId ? { ...m, name: trimmed } : m))
+  await saveDayMeals(childId, month, day, next, by)
+}
+
+export async function saveMealNote(childId: string | null, month: string, day: number, current: MealEntry[], mealId: string, note: string, by: Actor) {
+  const next = current.map((m) => (m.id === mealId ? { ...m, note } : m))
+  await saveDayMeals(childId, month, day, next, by)
+}
+
+// Xoá 1 buổi ăn cùng toàn bộ ảnh của buổi đó trong 1 batch
+export async function deleteMealFromDay(childId: string | null, month: string, day: number, current: MealEntry[], mealId: string, by: Actor) {
+  const target = current.find((m) => m.id === mealId)
+  const next = current.filter((m) => m.id !== mealId)
+  const batch = writeBatch(requireDb())
+  batch.set(
+    doc(menusCol(), menuId(childId, month)),
+    { childId: childId ?? 'none', month, days: { [String(day)]: dayPayload(next) }, updatedAt: serverTimestamp(), updatedByName: by.name },
+    { merge: true },
+  )
+  for (const pid of target?.photoIds ?? []) batch.delete(doc(menuPhotosCol(), pid))
+  await commit(batch.commit())
+}
+
+// Thêm 1 hoặc 2 ảnh cho 1 buổi ăn (tối đa MAX_MEAL_PHOTOS = 2) trong 1 batch
+export async function addMealPhotos(
+  childId: string | null,
+  isoDate: string,
+  current: MealEntry[],
+  mealId: string,
+  dataUrls: string[],
+  by: Actor,
+) {
+  const target = current.find((m) => m.id === mealId)
+  if (!target) return
+  const room = Math.max(0, MAX_MEAL_PHOTOS - target.photoIds.length)
+  const toAdd = dataUrls.slice(0, room)
+  if (toAdd.length === 0) return
+
+  const month = isoDate.slice(0, 7)
+  const day = Number(isoDate.slice(8))
+  const dayKey = dayKeyOf(childId, isoDate)
+  const batch = writeBatch(requireDb())
+  const newIds: string[] = []
+  for (const data of toAdd) {
+    const ref = doc(menuPhotosCol())
+    newIds.push(ref.id)
+    batch.set(ref, { dayKey, mealId, data, createdAt: serverTimestamp(), createdByName: by.name })
+  }
+  const next = current.map((m) => (m.id === mealId ? { ...m, photoIds: [...m.photoIds, ...newIds].slice(0, MAX_MEAL_PHOTOS) } : m))
+  batch.set(
+    doc(menusCol(), menuId(childId, month)),
+    { childId: childId ?? 'none', month, days: { [String(day)]: dayPayload(next) }, updatedAt: serverTimestamp(), updatedByName: by.name },
+    { merge: true },
+  )
+  await commit(batch.commit())
+}
+
+// Xoá 1 ảnh khỏi buổi ăn (xoá cả photoId trên buổi lẫn tài liệu ảnh trong `babyMenuPhotos`)
+export async function deleteMealPhoto(
+  childId: string | null,
+  isoDate: string,
+  current: MealEntry[],
+  mealId: string,
+  photoId: string,
+  by: Actor,
+) {
+  const month = isoDate.slice(0, 7)
+  const day = Number(isoDate.slice(8))
+  const next = current.map((m) => (m.id === mealId ? { ...m, photoIds: m.photoIds.filter((id) => id !== photoId) } : m))
+  const batch = writeBatch(requireDb())
+  batch.set(
+    doc(menusCol(), menuId(childId, month)),
+    { childId: childId ?? 'none', month, days: { [String(day)]: dayPayload(next) }, updatedAt: serverTimestamp(), updatedByName: by.name },
+    { merge: true },
+  )
+  batch.delete(doc(menuPhotosCol(), photoId))
+  await commit(batch.commit())
+}
+
+// Lưu danh sách món của 1 buổi ăn (màn hình Danh sách món): cập nhật buổi đó + đồng bộ `dishes` cả ngày + thêm món mới vào kho
+export async function saveMealDishes(
+  childId: string | null,
+  month: string,
+  day: number,
+  current: MealEntry[],
+  mealId: string,
+  dishes: Dish[],
+  by: Actor,
+  lib?: DishLib,
+  added: Dish[] = [],
+) {
+  const exists = current.some((m) => m.id === mealId)
+  const next = exists
+    ? current.map((m) => (m.id === mealId ? { ...m, dishes } : m))
+    : [...current, { id: mealId, name: `Cữ ${current.length + 1}`, note: '', dishes, photoIds: [] }]
+
+  const batch = writeBatch(requireDb())
+  batch.set(
+    doc(menusCol(), menuId(childId, month)),
+    { childId: childId ?? 'none', month, days: { [String(day)]: dayPayload(next) }, updatedAt: serverTimestamp(), updatedByName: by.name },
+    { merge: true },
+  )
+  if (lib) {
+    const nextLib = lib.dishes.map((d) => ({ ...d }))
+    const index = new Map(nextLib.map((d, i) => [nameKey(d.name), i]))
+    let changed = false
+    for (const d of added) {
+      const i = index.get(nameKey(d.name))
+      if (i === undefined) {
+        index.set(nameKey(d.name), nextLib.length)
+        nextLib.push({ name: d.name, ingredients: d.ingredients })
+        changed = true
+      } else if (!nextLib[i].ingredients.length && d.ingredients.length) {
+        nextLib[i] = { ...nextLib[i], ingredients: d.ingredients }
+        changed = true
+      }
+    }
+    if (changed) batch.set(libDoc(), { dishes: nextLib, updatedAt: serverTimestamp(), updatedByName: by.name }, { merge: true })
+  }
+  await commit(batch.commit())
+}
+
+// ĐỔI / CHUYỂN toàn bộ thực đơn (các buổi ăn, ghi chú và cả ảnh) giữa 2 ngày bất kỳ (cùng tháng hoặc khác tháng) trong 1 batch
+export async function swapOrMoveDay(childId: string | null, fromIso: string, toIso: string, allMenus: Record<string, MonthMenu>, by: Actor) {
+  if (fromIso === toIso) return
+  const fromMonth = fromIso.slice(0, 7)
+  const fromDay = Number(fromIso.slice(8))
+  const toMonth = toIso.slice(0, 7)
+  const toDay = Number(toIso.slice(8))
+
+  const fromMeals = allMenus[fromMonth]?.[String(fromDay)]?.meals ?? []
+  const toMeals = allMenus[toMonth]?.[String(toDay)]?.meals ?? []
+
+  const batch = writeBatch(requireDb())
+  if (fromMonth === toMonth) {
+    batch.set(
+      doc(menusCol(), menuId(childId, fromMonth)),
       {
         childId: childId ?? 'none',
-        month,
+        month: fromMonth,
         days: {
-          [String(a)]: { dishes: dishesOf(b), note: noteOf(b), menu: deleteField() },
-          [String(b)]: { dishes: dishesOf(a), note: noteOf(a), menu: deleteField() },
+          [String(fromDay)]: dayPayload(toMeals),
+          [String(toDay)]: dayPayload(fromMeals),
         },
         updatedAt: serverTimestamp(),
         updatedByName: by.name,
       },
       { merge: true },
-    ),
-  )
-}
+    )
+  } else {
+    batch.set(
+      doc(menusCol(), menuId(childId, fromMonth)),
+      {
+        childId: childId ?? 'none',
+        month: fromMonth,
+        days: { [String(fromDay)]: dayPayload(toMeals) },
+        updatedAt: serverTimestamp(),
+        updatedByName: by.name,
+      },
+      { merge: true },
+    )
+    batch.set(
+      doc(menusCol(), menuId(childId, toMonth)),
+      {
+        childId: childId ?? 'none',
+        month: toMonth,
+        days: { [String(toDay)]: dayPayload(fromMeals) },
+        updatedAt: serverTimestamp(),
+        updatedByName: by.name,
+      },
+      { merge: true },
+    )
+  }
 
-// Các món của 1 ngày (màn hình Thực đơn): thay cả danh sách món của ngày đó, xoá chuỗi `menu` cũ.
-// `added` = các món MỚI THÊM vào ngày này (không có lúc mở màn hình): món nào chưa có trong KHO MÓN ĂN thì thêm vào kho (cùng 1 batch);
-// món đã có trong kho mà kho chưa có nguyên liệu thì điền nguyên liệu vừa nhập. Bỏ món khỏi 1 ngày KHÔNG xoá món khỏi kho.
-export async function saveDayDishes(childId: string | null, month: string, day: number, dishes: Dish[], by: Actor, lib?: DishLib, added: Dish[] = []) {
-  const batch = writeBatch(requireDb())
-  batch.set(
-    doc(menusCol(), menuId(childId, month)),
-    {
-      childId: childId ?? 'none',
-      month,
-      days: { [String(day)]: { dishes, menu: deleteField() } },
-      updatedAt: serverTimestamp(),
-      updatedByName: by.name,
-    },
-    { merge: true },
-  )
-  if (lib) {
-    const next = lib.dishes.map((d) => ({ ...d }))
-    const index = new Map(next.map((d, i) => [nameKey(d.name), i]))
-    let changed = false
-    for (const d of added) {
-      const i = index.get(nameKey(d.name))
-      if (i === undefined) {
-        index.set(nameKey(d.name), next.length)
-        next.push({ name: d.name, ingredients: d.ingredients })
-        changed = true
-      } else if (!next[i].ingredients.length && d.ingredients.length) {
-        next[i] = { ...next[i], ingredients: d.ingredients }
-        changed = true
-      }
-    }
-    if (changed) batch.set(libDoc(), { dishes: next, updatedAt: serverTimestamp(), updatedByName: by.name }, { merge: true })
+  // Đổi `dayKey` trên các tài liệu ảnh đi kèm các buổi ăn của 2 ngày
+  const fromKey = dayKeyOf(childId, fromIso)
+  const toKey = dayKeyOf(childId, toIso)
+  for (const m of fromMeals) {
+    for (const pid of m.photoIds) batch.update(doc(menuPhotosCol(), pid), { dayKey: toKey })
+  }
+  for (const m of toMeals) {
+    for (const pid of m.photoIds) batch.update(doc(menuPhotosCol(), pid), { dayKey: fromKey })
   }
   await commit(batch.commit())
 }
 
-// Xoá toàn bộ món ăn của các ngày `dates` ("YYYY-MM-DD", gộp 1 batch theo tháng); giữ nguyên cột Ghi chú của từng ngày và kho món ăn
-export async function clearDaysDishes(childId: string | null, dates: string[], by: Actor) {
+// Xoá toàn bộ thực đơn (các buổi ăn, ghi chú và ảnh) của các ngày `dates` ("YYYY-MM-DD", gộp 1 batch theo tháng); giữ nguyên kho món ăn
+export async function clearDaysDishes(childId: string | null, dates: string[], by: Actor, allMenus?: Record<string, MonthMenu>) {
   const byMonth = new Map<string, number[]>()
+  const photoIdsToDelete: string[] = []
   for (const iso of dates) {
     const month = iso.slice(0, 7)
     const day = Number(iso.slice(8))
@@ -179,18 +419,22 @@ export async function clearDaysDishes(childId: string | null, dates: string[], b
     const list = byMonth.get(month) ?? []
     if (!list.includes(day)) list.push(day)
     byMonth.set(month, list)
+    for (const m of allMenus?.[month]?.[String(day)]?.meals ?? []) {
+      for (const pid of m.photoIds) photoIdsToDelete.push(pid)
+    }
   }
   if (byMonth.size === 0) return
   const batch = writeBatch(requireDb())
   for (const [month, days] of byMonth) {
-    const dayPatch: Record<string, { dishes: Dish[]; menu: ReturnType<typeof deleteField> }> = {}
-    for (const d of days) dayPatch[String(d)] = { dishes: [], menu: deleteField() }
+    const dayPatch: Record<string, ReturnType<typeof dayPayload>> = {}
+    for (const d of days) dayPatch[String(d)] = dayPayload([])
     batch.set(
       doc(menusCol(), menuId(childId, month)),
       { childId: childId ?? 'none', month, days: dayPatch, updatedAt: serverTimestamp(), updatedByName: by.name },
       { merge: true },
     )
   }
+  for (const pid of photoIdsToDelete) batch.delete(doc(menuPhotosCol(), pid))
   await commit(batch.commit())
 }
 
@@ -338,9 +582,6 @@ export const dateLabel = (iso: string) => iso.split('-').reverse().join('/')
 
 // ---- KHO MÓN ĂN của cả gia đình (không gắn ngày) ----
 //   families/{familyId}/babyDishLib/all { dishes: [{ name, ingredients }], managed, updatedAt, updatedByName }
-// Lúc đầu là danh sách món mẫu (nhập bằng script); màn hình Món ăn hiện kho = món có sẵn + món đã từng ăn (`menuHistory`).
-// Lần THÊM / SỬA / XOÁ đầu tiên ở màn hình Món ăn ghi lại cả danh sách đang hiện vào kho và bật `managed`: từ đó kho là nguồn chính.
-// Món mới nhập ở Thực đơn 1 ngày tự thêm vào kho (`saveDayDishes`).
 export interface DishLib {
   dishes: Dish[]
   managed: boolean
@@ -357,9 +598,20 @@ export function useDishLibrary(uid: string): DishLib | null {
   )
 }
 
+function renameInDishList(list: Dish[], fromKey: string, toName: string): Dish[] {
+  const seen = new Set<string>()
+  return list
+    .map((x) => (nameKey(x.name) === fromKey ? { ...x, name: toName } : x))
+    .filter((x) => {
+      const k = nameKey(x.name)
+      if (seen.has(k)) return false
+      seen.add(k)
+      return true
+    })
+}
+
 // Ghi cả kho món ăn (đã thêm / sửa / xoá) + bật `managed`. Đổi TÊN 1 món (`rename`) thì đổi luôn tên món đó trong MỌI thực đơn đã lập
-// của cả gia đình (mọi con, mọi tháng; trùng tên món khác trong cùng ngày thì gộp làm 1). Sửa nguyên liệu / xoá món KHÔNG đụng tới
-// thực đơn đã lập (ngày đã ăn vẫn giữ đúng những gì đã nấu).
+// của cả gia đình (cả trong từng buổi ăn `meals` lẫn tổng hợp `dishes`). Sửa nguyên liệu / xoá món KHÔNG đụng tới thực đơn đã lập.
 export async function saveDishLib(dishes: Dish[], by: Actor, rename?: { from: string; to: string }) {
   const batch = writeBatch(requireDb())
   batch.set(libDoc(), { dishes, managed: true, updatedAt: serverTimestamp(), updatedByName: by.name })
@@ -370,16 +622,16 @@ export async function saveDishLib(dishes: Dish[], by: Actor, rename?: { from: st
       const days = toDays(d.data())
       const patch: Record<string, unknown> = {}
       for (const [day, v] of Object.entries(days)) {
-        if (!v.dishes.some((x) => nameKey(x.name) === from)) continue
-        const seen = new Set<string>()
-        patch[`days.${day}.dishes`] = v.dishes
-          .map((x) => (nameKey(x.name) === from ? { ...x, name: rename.to } : x))
-          .filter((x) => {
-            const k = nameKey(x.name)
-            if (seen.has(k)) return false
-            seen.add(k)
-            return true
-          })
+        const hasInDishes = v.dishes.some((x) => nameKey(x.name) === from)
+        const hasInMeals = v.meals.some((m) => m.dishes.some((x) => nameKey(x.name) === from))
+        if (!hasInDishes && !hasInMeals) continue
+        if (v.meals.length > 0) {
+          const nextMeals = v.meals.map((m) => ({ ...m, dishes: renameInDishList(m.dishes, from, rename.to) }))
+          patch[`days.${day}.meals`] = nextMeals
+          patch[`days.${day}.dishes`] = flattenMealsDishes(nextMeals)
+        } else {
+          patch[`days.${day}.dishes`] = renameInDishList(v.dishes, from, rename.to)
+        }
         patch[`days.${day}.menu`] = deleteField()
       }
       if (Object.keys(patch).length) batch.update(d.ref, { ...patch, updatedAt: serverTimestamp(), updatedByName: by.name })

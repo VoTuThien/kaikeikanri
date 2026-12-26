@@ -13,9 +13,11 @@ import { familyCol } from './family'
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 const LIST_TIMEOUT_MS = 10000
 const ATTEMPT_TIMEOUT_MS = 7000
+const VISION_TIMEOUT_MS = 20000
 const MAX_MODEL_ATTEMPTS = 8
 const MAX_UNIT_LEN = 16
 const MAX_ING_LEN = 40
+const MAX_DISH_LEN = 80
 
 // Bộ nhớ tạm danh sách model khả dụng theo từng API Key (tránh gọi /models lặp lại trong cùng phiên mở app)
 const modelCache = new Map<string, string[]>()
@@ -208,13 +210,16 @@ function bodyForModel(model: string, body: Record<string, unknown>): Record<stri
 
 // Gọi Gemini REST API: KHÔNG gọi cố định 1 model; tự lấy danh sách khả dụng từ /v1beta/models và tự động thử lần lượt
 // sang các model khác nếu gặp lỗi quá tải (503), hết quota (429), không khả dụng (404), lỗi server (5xx), lỗi model (400) hoặc timeout.
+// `requireVision`: bỏ qua các model chỉ hỗ trợ văn bản (vd gemma) khi gửi kèm hình ảnh.
 async function callGemini(
   apiKey: string,
   body: Record<string, unknown>,
   attemptTimeoutMs = ATTEMPT_TIMEOUT_MS,
+  requireVision = false,
 ): Promise<{ text: string; model: string }> {
   const models = await listAvailableModels(apiKey)
-  const candidates = models.slice(0, MAX_MODEL_ATTEMPTS)
+  const pool = requireVision ? models.filter((m) => m.toLowerCase().startsWith('gemini-')) : models
+  const candidates = (pool.length > 0 ? pool : models).slice(0, MAX_MODEL_ATTEMPTS)
   const failed = new Set<string>()
   let lastError: Error | null = null
 
@@ -448,4 +453,106 @@ export function parseJsonLoose(raw: string): unknown {
   } catch {
     return null
   }
+}
+
+// ---- Nhận diện món ăn + nguyên liệu từ hình ảnh buổi ăn dặm (Gemini Vision) ----
+
+export interface RecognizedDish {
+  name: string
+  ingredients: string[]
+}
+
+function dataUrlToInlineData(dataUrl: string): { mimeType: string; data: string } | null {
+  const m = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(dataUrl.trim())
+  if (!m) return null
+  return { mimeType: m[1], data: m[2] }
+}
+
+function cleanDishName(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  const s = raw
+    .trim()
+    .replace(/^[()[\]"'`.,;:\-•\s]+|[()[\]"'`.,;:\s]+$/g, '')
+    .replace(/\s+/g, ' ')
+  if (!s) return ''
+  const clipped = s.length <= MAX_DISH_LEN ? s : s.slice(0, MAX_DISH_LEN).trim()
+  return clipped[0].toLocaleUpperCase('vi') + clipped.slice(1)
+}
+
+function buildMealPhotoPrompt(knownDishes: string[], knownIngredients: string[], customBody?: string): string {
+  const def = getPromptDef('baby_meal_photo_dishes')!
+  const body = customBody?.trim() || def.defaultBody
+  const dishHint =
+    knownDishes.length > 0
+      ? `Danh sách món ăn gia đình hay nấu (ưu tiên dùng đúng tên nếu khớp): ${knownDishes.slice(0, 80).join(', ')}.`
+      : ''
+  const ingHint =
+    knownIngredients.length > 0
+      ? `Danh sách nguyên liệu gia đình đang dùng (ưu tiên dùng đúng cách viết nếu khớp): ${knownIngredients.slice(0, 100).join(', ')}.`
+      : ''
+  return [def.lockedBefore, body, dishHint, ingHint, def.lockedAfter].filter(Boolean).join('\n')
+}
+
+function parseRecognizedDishes(raw: string): RecognizedDish[] {
+  const parsed = parseJsonLoose(raw)
+  if (!Array.isArray(parsed)) return []
+  const seen = new Set<string>()
+  const out: RecognizedDish[] = []
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as { name?: unknown; ingredients?: unknown }
+    const name = cleanDishName(rec.name)
+    if (!name) continue
+    const k = normKey(name)
+    if (seen.has(k)) continue
+    seen.add(k)
+    const ingSeen = new Set<string>()
+    const ingredients: string[] = []
+    if (Array.isArray(rec.ingredients)) {
+      for (const rawIng of rec.ingredients) {
+        const ing = cleanIngredient(rawIng)
+        const ik = normKey(ing)
+        if (!ing || ingSeen.has(ik)) continue
+        ingSeen.add(ik)
+        ingredients.push(ing)
+      }
+    }
+    out.push({ name, ingredients })
+  }
+  return out
+}
+
+/**
+ * Gửi 1–2 hình ảnh của 1 buổi ăn dặm trong ĐÚNG 1 lần gọi Gemini Vision để nhận diện danh sách món ăn & nguyên liệu.
+ */
+export async function recognizeMealPhotoDishes(
+  photoDataUrls: string[],
+  knownDishes: string[] = [],
+  knownIngredients: string[] = [],
+): Promise<RecognizedDish[]> {
+  const imageParts = photoDataUrls
+    .map(dataUrlToInlineData)
+    .filter((x): x is { mimeType: string; data: string } => !!x)
+    .map((inlineData) => ({ inlineData }))
+  if (imageParts.length === 0) throw new Error('Buổi ăn chưa có hình ảnh hợp lệ để nhận diện.')
+
+  const [cfg, body] = await Promise.all([loadGeminiConfig(), loadPromptBody('baby_meal_photo_dishes')])
+  if (!cfg?.apiKey) {
+    throw new Error('Chưa có API Key Gemini. Chủ gia đình vào Quản lý gia đình → Cài đặt gia đình → Gemini AI để thêm.')
+  }
+
+  const prompt = buildMealPhotoPrompt(knownDishes, knownIngredients, body)
+  const { text } = await callGemini(
+    cfg.apiKey,
+    {
+      contents: [{ role: 'user', parts: [{ text: prompt }, ...imageParts] }],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+      },
+    },
+    VISION_TIMEOUT_MS,
+    true,
+  )
+  return parseRecognizedDishes(text)
 }
