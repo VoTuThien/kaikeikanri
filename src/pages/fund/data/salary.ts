@@ -58,6 +58,43 @@ export function paydayOf(month: string, payday: number) {
   return new Date(y, m - 1, Math.min(payday, last))
 }
 
+// Chu kì tháng tính theo ngày nhận lương của chủ gia đình:
+// - payday > 15 (vd 25): tháng 11 tính từ 25/10 đến trước 25/11 (hiện 25/10 – 24/11)
+// - payday <= 15 (vd 5): tháng 11 tính từ 05/11 đến trước 05/12 (hiện 05/11 – 04/12)
+// - chưa thiết đặt payday: tính theo tháng dương lịch (ngày 1 -> hết tháng)
+export interface SalaryCycle {
+  month: string // "YYYY-MM"
+  start: Date // 00:00:00 của ngày bắt đầu (bao gồm)
+  endExclusive: Date // 00:00:00 của ngày kết thúc (không bao gồm, thuộc chu kì tháng sau)
+  endInclusive: Date // ngày cuối cùng nằm trong chu kì (để hiển thị)
+}
+
+export function salaryCycleOf(month: string, payday: number | null): SalaryCycle {
+  let start: Date
+  let endExclusive: Date
+  if (!payday) {
+    const [y, m] = month.split('-').map(Number)
+    start = new Date(y, m - 1, 1)
+    endExclusive = new Date(y, m, 1)
+  } else if (payday > 15) {
+    start = paydayOf(shiftMonth(month, -1), payday)
+    endExclusive = paydayOf(month, payday)
+  } else {
+    start = paydayOf(month, payday)
+    endExclusive = paydayOf(shiftMonth(month, 1), payday)
+  }
+  const endInclusive = new Date(endExclusive.getFullYear(), endExclusive.getMonth(), endExclusive.getDate() - 1)
+  return { month, start, endExclusive, endInclusive }
+}
+
+export function currentSalaryCycleMonth(payday: number | null, now = new Date()): string {
+  const m = monthId(now)
+  if (!payday) return m
+  const at = paydayOf(m, payday)
+  if (payday > 15) return now >= at ? shiftMonth(m, 1) : m
+  return now >= at ? m : shiftMonth(m, -1)
+}
+
 /**
  * Lưu lương thực lãnh của tháng và nạp vào quỹ nhận lương (cùng 1 Firestore transaction).
  * Sửa lại số tiền thì sửa luôn giao dịch nạp cũ (số dư quỹ đổi theo phần chênh lệch);

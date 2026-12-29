@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AppHeader, AppHeaderSkeleton } from '../../components/AppHeader'
 import { Avatar } from '../../components/Avatar'
@@ -13,10 +13,14 @@ import { SIZE } from '../../components/ui/sizes'
 import { Alert } from '../../components/ui/Alert'
 import { FAB_SPACE, FabGroup, FabLink, FabSkeleton, LineIcon } from '../../components/ui/Fab'
 import { SwipeActions } from '../../components/ui/SwipeActions'
+import { useFamily } from '../../contexts/FamilyContext'
 import { formatDate, formatMoney, formatMoneyCompact, formatMonth, toDateInputValue } from '../../lib/format'
+import { useMembers } from '../family/data/useMembers'
+import { PeriodBar, PeriodBarSkeleton } from './components'
 import { deleteTransaction, lockedBySummary } from './data/api'
 import { useFund, useFundRuns } from './data/FundContext'
-import { monthId } from './data/orders'
+import { monthId, monthLabel, shiftMonth } from './data/orders'
+import { currentSalaryCycleMonth, salaryCycleOf, useSalaryInfos } from './data/salary'
 import type { FundTransaction, TxType } from './data/types'
 import { ReceiptItemsPopup } from './ReceiptItems'
 import { TxDetailPopup } from './TxDetail'
@@ -65,10 +69,32 @@ export function HistoryPage() {
   return <History />
 }
 
+const dm = (d: Date) => `${d.getDate()}/${d.getMonth() + 1}`
+
 function History() {
   const { actor, funds, transactions } = useFund()
+  const { current } = useFamily()
+  const members = useMembers(current?.familyId)
+  const salaryInfos = useSalaryInfos()
   const navigate = useNavigate()
   const [params] = useSearchParams()
+  // Ngày nhận lương của CHỦ GIA ĐÌNH để tính chu kì tháng (chưa có thì dùng tháng dương lịch)
+  const ownerUid = members?.find((m) => m.role === 'owner')?.uid ?? null
+  const ownerPayday = ownerUid ? (salaryInfos?.find((s) => s.uid === ownerUid)?.payday ?? null) : null
+  const currentCycle = currentSalaryCycleMonth(ownerPayday)
+  // Chỉ khởi tạo theo chu kì hiện tại 1 lần sau khi đã biết ngày nhận lương chủ gia đình
+  const [month, setMonth] = useState<string>(() => currentSalaryCycleMonth(ownerPayday))
+  const [syncedPayday, setSyncedPayday] = useState<number | null | undefined>(undefined)
+  useEffect(() => {
+    if (!members || !salaryInfos) return
+    if (syncedPayday === undefined) {
+      setSyncedPayday(ownerPayday)
+      setMonth(currentSalaryCycleMonth(ownerPayday))
+    }
+  }, [members, salaryInfos, ownerPayday, syncedPayday])
+
+  const cycle = salaryCycleOf(month, ownerPayday)
+
   // Chỉ 1 thẻ được mở (hiện thùng rác) cùng lúc
   const [openId, setOpenId] = useState<string | null>(null)
   const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
@@ -84,12 +110,14 @@ function History() {
   const locked = (t: FundTransaction) => !runs || lockedBySummary(t, runs.get(monthId(t.date))?.summarizedAt ?? null)
 
   const fundById = new Map(funds.map((f) => [f.id, f]))
-  const byFund = transactions.filter((t) => fundFilter === 'all' || t.fundId === fundFilter)
+  const byCycle = transactions.filter((t) => t.date >= cycle.start && t.date < cycle.endExclusive)
+  const byFund = byCycle.filter((t) => fundFilter === 'all' || t.fundId === fundFilter)
   const shown = byFund.filter((t) => matchType(typeFilter, t.type))
 
-  // Tổng theo quỹ đang chọn (không phụ thuộc bộ lọc loại); giao dịch đã xoá không tính
+  // Tổng theo chu kì tháng & quỹ đang chọn (không phụ thuộc bộ lọc loại); giao dịch đã xoá không tính
   const total = (type: TxType) => byFund.filter((t) => t.type === type && !t.deleted).reduce((s, t) => s + t.amount, 0)
   const nameOf = (id: string) => fundById.get(id)?.name ?? 'Quỹ đã xoá'
+  const periodLabel = ownerPayday ? `${monthLabel(month)} (${dm(cycle.start)} – ${dm(cycle.endInclusive)})` : monthLabel(month)
 
   async function remove(t: FundTransaction) {
     setMessage(null)
@@ -130,6 +158,13 @@ function History() {
       <AppHeader title="Tra cứu" backTo="/fund" />
 
       <GlassPanel className={FILTER_CLASS}>
+        <PeriodBar
+          label={periodLabel}
+          onPrev={() => setMonth((m) => shiftMonth(m, -1))}
+          onNext={() => setMonth((m) => shiftMonth(m, 1))}
+          onReset={() => setMonth(currentCycle)}
+          nextDisabled={month >= currentCycle}
+        />
         <Select id="fund" label="Nhóm quỹ" hideLabel value={fundFilter} onChange={(e) => setFundFilter(e.target.value)}>
           <option value="all">Tất cả nhóm quỹ</option>
           {funds.map((f) => (
@@ -386,6 +421,7 @@ export function HistoryPageSkeleton() {
     <PageShell>
       <AppHeaderSkeleton />
       <GlassPanel className={FILTER_CLASS}>
+        <PeriodBarSkeleton />
         <Skeleton className={`${SIZE.control} w-full`} />
         <SegmentedSkeleton count={TYPE_OPTIONS.length} />
       </GlassPanel>

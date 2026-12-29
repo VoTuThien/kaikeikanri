@@ -661,7 +661,11 @@ function PhotoViewerPopup({
   }
 
   return createPortal(
-    <div data-no-swipe className="fixed inset-0 z-50 flex flex-col bg-black/85 p-4 backdrop-blur-md" onClick={() => !deleting && onClose()}>
+    <div
+      data-no-swipe
+      className="fixed inset-0 z-50 flex flex-col bg-black/85 px-4 pt-[max(1rem,calc(env(safe-area-inset-top)+0.5rem))] pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))] backdrop-blur-md"
+      onClick={() => !deleting && onClose()}
+    >
       <div className="flex items-center justify-between gap-2 text-white" onClick={(e) => e.stopPropagation()}>
         <div className="min-w-0">
           <p className="truncate text-sm font-bold">{title}</p>
